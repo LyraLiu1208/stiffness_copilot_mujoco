@@ -51,6 +51,30 @@ PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_smo
 
 The repository keeps `third_party/mujoco_menagerie/` out of git; rerun `scripts/fetch_menagerie.sh` on Linux after cloning.
 
+## Joint-Control Smoke Test
+
+Run a small arm joint-position command:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.joint_control_smoke --robot panda
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.joint_control_smoke --robot fr3
+```
+
+## Viewer Smoke Test
+
+Open the MuJoCo viewer on Mac:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot panda
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot fr3
+```
+
+For a short auto-closing viewer session:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot panda --duration 5
+```
+
 ## Open Source References
 
 - MuJoCo: https://github.com/google-deepmind/mujoco

@@ -17,6 +17,8 @@ Results:
 - MuJoCo Menagerie sparse checkout is available locally at `third_party/mujoco_menagerie`.
 - `franka_emika_panda/scene.xml` loads and steps.
 - `franka_fr3/scene.xml` loads and steps.
+- Panda responds to a small arm joint-position command.
+- FR3 responds to a small arm joint-position command.
 - tests pass with `/opt/anaconda3/bin/python3 -m pytest tests`.
 
 Important local Python detail:
@@ -63,6 +65,15 @@ Validated Linux smoke tests:
 - minimal MuJoCo scene loads and steps.
 - `franka_emika_panda/scene.xml` loads and steps.
 - `franka_fr3/scene.xml` loads and steps.
+
+Mac-only viewer check:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot panda
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot fr3
+```
+
+Use `--duration 5` for an auto-closing viewer session.
 
 Version note:
 

@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+import argparse
+import time
+from pathlib import Path
+
+import mujoco
+import mujoco.viewer
+
+from stiffness_copilot_mujoco.paths import FR3_SCENE, PANDA_SCENE
+
+
+def launch_viewer(scene_path: Path, *, duration: float | None = None) -> None:
+    if not scene_path.exists():
+        raise FileNotFoundError(
+            f"Franka scene not found: {scene_path}. Run scripts/fetch_menagerie.sh first."
+        )
+
+    model = mujoco.MjModel.from_xml_path(str(scene_path))
+    data = mujoco.MjData(model)
+
+    if duration is None:
+        mujoco.viewer.launch(model, data)
+        return
+
+    with mujoco.viewer.launch_passive(model, data) as viewer:
+        deadline = time.time() + duration
+        while viewer.is_running() and time.time() < deadline:
+            mujoco.mj_step(model, data)
+            viewer.sync()
+            time.sleep(model.opt.timestep)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Open a MuJoCo viewer for a Menagerie Franka scene.")
+    parser.add_argument("--robot", choices=("panda", "fr3"), default="panda")
+    parser.add_argument("--scene", type=Path, help="Optional explicit MJCF scene path.")
+    parser.add_argument(
+        "--duration",
+        type=float,
+        help="Optional duration in seconds. If omitted, the viewer stays open until closed.",
+    )
+    args = parser.parse_args(argv)
+
+    scene = args.scene or (PANDA_SCENE if args.robot == "panda" else FR3_SCENE)
+    launch_viewer(scene, duration=args.duration)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
