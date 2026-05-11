@@ -19,9 +19,6 @@ rl = [
   "stable-baselines3>=2.3",
 ]
 
-[project.scripts]
-scmujoco-smoke = "stiffness_copilot_mujoco.smoke:main"
-
 [tool.setuptools]
 package-dir = {"" = "src"}
 

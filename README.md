@@ -10,63 +10,31 @@ Current scope:
 
 This repository intentionally starts clean instead of extending the old Isaac/FORGE project.
 
-## Setup
+## Franka Viewer
 
-Fetch the Franka/Panda model files from MuJoCo Menagerie:
+Fetch the Franka/Panda model files from MuJoCo Menagerie if `third_party/mujoco_menagerie` is missing:
 
 ```bash
-bash scripts/fetch_menagerie.sh
+git clone --depth=1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie third_party/mujoco_menagerie
+git -C third_party/mujoco_menagerie sparse-checkout set --skip-checks franka_emika_panda franka_fr3 README.md LICENSE
 ```
-
-The repository keeps `third_party/mujoco_menagerie/` out of git; rerun the fetch script after cloning on a new machine.
-
-## Useful Mac Commands
-
-On the current MacBook, `/opt/anaconda3/bin/python3` has the pinned MuJoCo dependency.
 
 Open the Panda viewer:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot panda
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --robot panda
 ```
 
 Open the FR3 viewer:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot fr3
-```
-
-Run a small Panda arm joint command:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.joint_control_smoke --robot panda
-```
-
-Run all Phase 0 non-GUI checks:
-
-```bash
-PYTHON_BIN=/opt/anaconda3/bin/python3 bash scripts/check_phase0.sh
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --robot fr3
 ```
 
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.viewer_smoke --robot panda --duration 5
-```
-
-## Available Utility Modules
-
-Minimal scene load/step:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.smoke
-```
-
-Franka load/step:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_smoke --robot panda
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_smoke --robot fr3
+PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_viewer --robot panda --duration 5
 ```
 
 ## Open Source References

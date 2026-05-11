@@ -4,22 +4,17 @@ Date: 2026-05-11
 
 ## MacBook Air
 
-Validated with:
+Validated viewer module with:
 
 ```bash
-PYTHON_BIN=/opt/anaconda3/bin/python3 bash scripts/check_phase0.sh
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --help
 ```
 
 Results:
 
-- minimal MuJoCo scene loads and steps.
 - MuJoCo version: `3.4.0`.
 - MuJoCo Menagerie sparse checkout is available locally at `third_party/mujoco_menagerie`.
-- `franka_emika_panda/scene.xml` loads and steps.
-- `franka_fr3/scene.xml` loads and steps.
-- Panda responds to a small arm joint-position command.
-- FR3 responds to a small arm joint-position command.
-- non-GUI checks pass with `PYTHON_BIN=/opt/anaconda3/bin/python3 bash scripts/check_phase0.sh`.
+- `franka_viewer.py` opens Panda/FR3 Menagerie scenes.
 
 Important local Python detail:
 
@@ -56,26 +51,19 @@ Configured Linux environment:
 
 - `.venv` created from `/home/calculator/miniconda3-clean3/bin/python`.
 - package installed with `pip install -e .`.
-- Menagerie sparse checkout fetched with `scripts/fetch_menagerie.sh`.
-- `PYTHON_BIN=.venv/bin/python bash scripts/check_phase0.sh` passes.
-
-Validated Linux smoke tests:
-
-- minimal MuJoCo scene loads and steps.
-- `franka_emika_panda/scene.xml` loads and steps.
-- `franka_fr3/scene.xml` loads and steps.
+- Menagerie sparse checkout fetched under `third_party/mujoco_menagerie`.
 
 Mac-only viewer check:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot panda
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot fr3
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --robot panda
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --robot fr3
 ```
 
 Use `mjpython` with `--duration 5` for an auto-closing viewer session on macOS:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.viewer_smoke --robot panda --duration 5
+PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_viewer --robot panda --duration 5
 ```
 
 Version note:
@@ -85,11 +73,7 @@ Version note:
 
 ## Menagerie
 
-The repository does not commit Menagerie files. Fetch on each machine with:
-
-```bash
-bash scripts/fetch_menagerie.sh
-```
+The repository does not commit Menagerie files. Fetch `franka_emika_panda` and `franka_fr3` from MuJoCo Menagerie on each machine.
 
 Current sparse checkout target:
 

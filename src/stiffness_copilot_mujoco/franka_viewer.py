@@ -9,13 +9,16 @@ from pathlib import Path
 import mujoco
 import mujoco.viewer
 
+if __package__ in (None, ""):
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+
 from stiffness_copilot_mujoco.paths import FR3_SCENE, PANDA_SCENE
 
 
 def launch_viewer(scene_path: Path, *, duration: float | None = None) -> None:
     if not scene_path.exists():
         raise FileNotFoundError(
-            f"Franka scene not found: {scene_path}. Run scripts/fetch_menagerie.sh first."
+            f"Franka scene not found: {scene_path}. Fetch MuJoCo Menagerie's Franka folders first."
         )
 
     model = mujoco.MjModel.from_xml_path(str(scene_path))
@@ -29,7 +32,7 @@ def launch_viewer(scene_path: Path, *, duration: float | None = None) -> None:
         raise RuntimeError(
             "MuJoCo passive viewer requires mjpython on macOS. "
             "Run: PYTHONPATH=src /opt/anaconda3/bin/mjpython -m "
-            "stiffness_copilot_mujoco.viewer_smoke --robot panda --duration 5"
+            "stiffness_copilot_mujoco.franka_viewer --robot panda --duration 5"
         )
 
     with mujoco.viewer.launch_passive(model, data) as viewer:
