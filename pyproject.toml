@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stiffness-copilot-mujoco"
+version = "0.1.0"
+description = "MuJoCo-first peg-in-hole impedance control thesis codebase."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "mujoco>=3.2",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=7",
+]
+rl = [
+  "gymnasium>=0.29",
+  "stable-baselines3>=2.3",
+]
+
+[project.scripts]
+scmujoco-smoke = "stiffness_copilot_mujoco.smoke:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+

@@ -1,0 +1,19 @@
+<mujoco model="phase0_minimal">
+  <compiler angle="radian"/>
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" width="512" height="512" rgb1="0.2 0.22 0.24" rgb2="0.28 0.30 0.32"/>
+    <material name="grid" texture="grid" texrepeat="2 2" reflectance="0.1"/>
+  </asset>
+
+  <worldbody>
+    <light name="key" pos="0 -2 3" dir="0 1 -1"/>
+    <geom name="floor" type="plane" size="1.5 1.5 0.05" material="grid"/>
+    <body name="falling_box" pos="0 0 0.35">
+      <freejoint/>
+      <geom name="box" type="box" size="0.05 0.05 0.05" rgba="0.8 0.3 0.2 1" mass="0.1"/>
+    </body>
+  </worldbody>
+</mujoco>
+
