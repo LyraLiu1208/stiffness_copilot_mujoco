@@ -42,6 +42,30 @@ def wall_geoms(hole: dict[str, object]) -> str:
     return "\n".join(lines)
 
 
+def peg_body_xml(peg: dict[str, object]) -> str:
+    attachment = str(peg.get("attachment", "free"))
+    pos_key = "hand_pos" if attachment == "hand" else "pos"
+    peg_tip_z = -float(peg["half_height"])
+    return f"""    <body name="peg" pos="{fmt(peg[pos_key])}">
+      <freejoint name="peg_freejoint"/>
+      <site name="peg_tip" pos="0 0 {peg_tip_z:g}" size="0.007" rgba="0.92 0.42 0.24 1"/>
+      <geom name="peg_body" type="cylinder" size="{peg["radius"]:g} {peg["half_height"]:g}" material="peg_mat" mass="{peg["mass"]:g}" class="task_collision"/>
+    </body>"""
+
+
+def peg_equality_xml(peg: dict[str, object]) -> str:
+    attachment = str(peg.get("attachment", "free"))
+    if attachment == "free":
+        return ""
+    if attachment != "hand":
+        raise ValueError(f"Unsupported peg.attachment {attachment!r}. Use 'free' or 'hand'.")
+    return """
+  <equality>
+    <weld name="hand_peg_weld" body1="hand" body2="peg" solref="0.002 1" solimp="0.99 0.999 0.0001"/>
+  </equality>
+"""
+
+
 def render(config: dict[str, object]) -> str:
     scene = config["scene"]
     robot = scene.get("robot", "panda")
@@ -52,7 +76,6 @@ def render(config: dict[str, object]) -> str:
     peg = config["peg"]
     hole = config["hole"]
     hole_site_z = float(hole["wall_half_height"])
-    peg_tip_z = -float(peg["half_height"])
     hole_target_z = float(hole["target_half_height"]) / 2.0
 
     return f"""<mujoco model="{scene["name"]}">
@@ -96,12 +119,9 @@ def render(config: dict[str, object]) -> str:
       <geom name="hole_target_volume" type="cylinder" pos="0 0 {hole_target_z:g}" size="{hole["target_radius"]:g} {hole["target_half_height"]:g}" material="target_mat" contype="0" conaffinity="0"/>
     </body>
 
-    <body name="peg" pos="{fmt(peg["pos"])}">
-      <freejoint name="peg_freejoint"/>
-      <site name="peg_tip" pos="0 0 {peg_tip_z:g}" size="0.007" rgba="0.92 0.42 0.24 1"/>
-      <geom name="peg_body" type="cylinder" size="{peg["radius"]:g} {peg["half_height"]:g}" material="peg_mat" mass="{peg["mass"]:g}" class="task_collision"/>
-    </body>
+{peg_body_xml(peg)}
   </worldbody>
+{peg_equality_xml(peg)}
 </mujoco>
 """
 

@@ -44,6 +44,12 @@ scene:
 If `--config` is omitted, the same default config is used.
 
 The initial peg-in-hole scene uses a cylindrical peg and a primitive approximate round hole made from 16 box wall segments.
+By default, the peg is welded to the Panda hand as a simple tool:
+
+```yaml
+peg:
+  attachment: hand
+```
 
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 

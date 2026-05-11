@@ -11,6 +11,7 @@ import yaml
 
 @dataclass(frozen=True)
 class PegHoleGeometry:
+    peg_attachment: str
     peg_radius: float
     peg_half_height: float
     hole_inner_radius: float
@@ -41,6 +42,7 @@ def geometry_from_config(config: dict[str, Any]) -> PegHoleGeometry:
     wall_radial_half_thickness = float(hole["wall_radial_half_thickness"])
     hole_inner_radius = wall_center_radius - wall_radial_half_thickness
     return PegHoleGeometry(
+        peg_attachment=str(peg.get("attachment", "free")),
         peg_radius=peg_radius,
         peg_half_height=float(peg["half_height"]),
         hole_inner_radius=hole_inner_radius,
@@ -103,4 +105,3 @@ def insertion_depth(data: mujoco.MjData, ids: PegHoleIds) -> float:
 
 def is_tip_inside_hole_radius(data: mujoco.MjData, ids: PegHoleIds, geometry: PegHoleGeometry) -> bool:
     return lateral_error(data, ids) <= geometry.radial_clearance
-
