@@ -31,6 +31,8 @@ Open the Panda peg-in-hole scene:
 PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --scene models/scenes/panda_peg_in_hole.xml
 ```
 
+The initial peg-in-hole scene uses a cylindrical peg and a primitive approximate round hole made from 16 box wall segments.
+
 Open the FR3 viewer:
 
 ```bash
