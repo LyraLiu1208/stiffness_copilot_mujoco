@@ -12,6 +12,18 @@ This repository intentionally starts clean instead of extending the old Isaac/FO
 
 ## Franka Viewer
 
+Scene parameters live in:
+
+```text
+configs/scenes/panda_peg_in_hole.toml
+```
+
+After changing scene parameters, regenerate the XML:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/render_scene_xml.py
+```
+
 Fetch the Franka/Panda model files from MuJoCo Menagerie if `third_party/mujoco_menagerie` is missing:
 
 ```bash
