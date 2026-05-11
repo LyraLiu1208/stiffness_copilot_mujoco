@@ -19,7 +19,7 @@ Results:
 - `franka_fr3/scene.xml` loads and steps.
 - Panda responds to a small arm joint-position command.
 - FR3 responds to a small arm joint-position command.
-- tests pass with `/opt/anaconda3/bin/python3 -m pytest tests`.
+- non-GUI checks pass with `PYTHON_BIN=/opt/anaconda3/bin/python3 bash scripts/check_phase0.sh`.
 
 Important local Python detail:
 
@@ -55,9 +55,8 @@ Initial read-only check result:
 Configured Linux environment:
 
 - `.venv` created from `/home/calculator/miniconda3-clean3/bin/python`.
-- package installed with `pip install -e .[dev]`.
+- package installed with `pip install -e .`.
 - Menagerie sparse checkout fetched with `scripts/fetch_menagerie.sh`.
-- tests pass with `.venv/bin/python -m pytest tests`.
 - `PYTHON_BIN=.venv/bin/python bash scripts/check_phase0.sh` passes.
 
 Validated Linux smoke tests:
