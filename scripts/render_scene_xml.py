@@ -3,11 +3,12 @@ from __future__ import annotations
 import math
 from pathlib import Path
 import sys
-import tomllib
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = ROOT / "configs" / "scenes" / "panda_peg_in_hole.toml"
+DEFAULT_CONFIG = ROOT / "configs" / "scenes" / "panda_peg_in_hole.yaml"
 
 
 def fmt(values: list[float] | tuple[float, ...]) -> str:
@@ -108,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     if not config_path.is_absolute():
         config_path = ROOT / config_path
 
-    config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     output_path = ROOT / config["scene"]["output"]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(render(config), encoding="utf-8")
@@ -118,4 +119,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

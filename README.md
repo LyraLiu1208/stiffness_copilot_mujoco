@@ -15,7 +15,7 @@ This repository intentionally starts clean instead of extending the old Isaac/FO
 Scene parameters live in:
 
 ```text
-configs/scenes/panda_peg_in_hole.toml
+configs/scenes/panda_peg_in_hole.yaml
 ```
 
 After changing scene parameters, regenerate the XML:

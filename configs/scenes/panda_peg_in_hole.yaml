@@ -1,0 +1,28 @@
+scene:
+  name: panda_peg_in_hole
+  output: models/scenes/panda_peg_in_hole.xml
+
+visual:
+  statistic_center: [0.45, 0.0, 0.45]
+  statistic_extent: 1.1
+
+table:
+  pos: [0.52, 0.0, 0.18]
+  size: [0.38, 0.32, 0.03]
+
+peg:
+  pos: [0.36, -0.12, 0.31]
+  radius: 0.028
+  half_height: 0.070
+  mass: 0.08
+
+hole:
+  pos: [0.52, 0.0, 0.235]
+  segments: 16
+  wall_center_radius: 0.047
+  wall_tangent_half_length: 0.014
+  wall_radial_half_thickness: 0.006
+  wall_half_height: 0.030
+  target_radius: 0.035
+  target_half_height: 0.024
+
