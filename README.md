@@ -69,10 +69,10 @@ PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smo
 PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot fr3
 ```
 
-For a short auto-closing viewer session:
+For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.viewer_smoke --robot panda --duration 5
+PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.viewer_smoke --robot panda --duration 5
 ```
 
 ## Open Source References

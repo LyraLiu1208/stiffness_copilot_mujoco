@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import platform
+import sys
 import time
 from pathlib import Path
 
@@ -22,6 +24,13 @@ def launch_viewer(scene_path: Path, *, duration: float | None = None) -> None:
     if duration is None:
         mujoco.viewer.launch(model, data)
         return
+
+    if platform.system() == "Darwin" and not Path(sys.executable).name.startswith("mjpython"):
+        raise RuntimeError(
+            "MuJoCo passive viewer requires mjpython on macOS. "
+            "Run: PYTHONPATH=src /opt/anaconda3/bin/mjpython -m "
+            "stiffness_copilot_mujoco.viewer_smoke --robot panda --duration 5"
+        )
 
     with mujoco.viewer.launch_passive(model, data) as viewer:
         deadline = time.time() + duration
@@ -49,4 +58,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
