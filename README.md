@@ -18,11 +18,7 @@ Scene parameters live in:
 configs/scenes/panda_peg_in_hole.yaml
 ```
 
-After changing scene parameters, regenerate the XML:
-
-```bash
-/opt/anaconda3/bin/python3 scripts/render_scene_xml.py
-```
+After changing scene parameters, the viewer regenerates the XML automatically.
 
 Fetch the Franka/Panda model files from MuJoCo Menagerie if `third_party/mujoco_menagerie` is missing:
 
@@ -31,36 +27,28 @@ git clone --depth=1 --filter=blob:none --sparse https://github.com/google-deepmi
 git -C third_party/mujoco_menagerie sparse-checkout set --skip-checks franka_emika_panda franka_fr3 README.md LICENSE
 ```
 
-Open the Panda viewer:
+Open the configured scene:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --robot panda
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole.yaml
 ```
 
-Open the Panda peg-in-hole scene:
+The config controls the robot and output XML:
 
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --scene models/scenes/panda_peg_in_hole.xml
+```yaml
+scene:
+  robot: panda
+  output: models/scenes/panda_peg_in_hole.xml
 ```
 
-Regenerate from YAML and open the scene in one command:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole.yaml --scene models/scenes/panda_peg_in_hole.xml
-```
+If `--config` is omitted, the same default config is used.
 
 The initial peg-in-hole scene uses a cylindrical peg and a primitive approximate round hole made from 16 box wall segments.
-
-Open the FR3 viewer:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --robot fr3
-```
 
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_viewer --robot panda --duration 5
+PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole.yaml --duration 5
 ```
 
 ## Open Source References

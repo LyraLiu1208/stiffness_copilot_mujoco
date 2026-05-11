@@ -44,6 +44,9 @@ def wall_geoms(hole: dict[str, object]) -> str:
 
 def render(config: dict[str, object]) -> str:
     scene = config["scene"]
+    robot = scene.get("robot", "panda")
+    if robot != "panda":
+        raise ValueError(f"Unsupported scene.robot {robot!r}. Current scene generator supports 'panda'.")
     visual = config["visual"]
     table = config["table"]
     peg = config["peg"]
