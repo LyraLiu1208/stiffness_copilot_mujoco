@@ -103,16 +103,23 @@ def render(config: dict[str, object]) -> str:
 """
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = argv if argv is not None else sys.argv[1:]
-    config_path = Path(args[0]) if args else DEFAULT_CONFIG
+def render_config_file(config_path: Path, *, output_path: Path | None = None) -> Path:
     if not config_path.is_absolute():
         config_path = ROOT / config_path
 
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    output_path = ROOT / config["scene"]["output"]
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render(config), encoding="utf-8")
+    target_path = output_path or Path(config["scene"]["output"])
+    if not target_path.is_absolute():
+        target_path = ROOT / target_path
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(render(config), encoding="utf-8")
+    return target_path
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
+    config_path = Path(args[0]) if args else DEFAULT_CONFIG
+    output_path = render_config_file(config_path)
     print(output_path)
     return 0
 

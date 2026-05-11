@@ -12,8 +12,10 @@ import mujoco.viewer
 
 if __package__ in (None, ""):
     sys.path.append(str(Path(__file__).resolve().parents[1]))
+    sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from stiffness_copilot_mujoco.paths import FR3_SCENE, PANDA_SCENE
+from scripts.render_scene_xml import render_config_file
 
 
 def load_model(scene_path: Path) -> mujoco.MjModel:
@@ -68,13 +70,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--robot", choices=("panda", "fr3"), default="panda")
     parser.add_argument("--scene", type=Path, help="Optional explicit MJCF scene path.")
     parser.add_argument(
+        "--config",
+        type=Path,
+        help="Optional YAML scene config. If provided, the XML is regenerated before opening.",
+    )
+    parser.add_argument(
         "--duration",
         type=float,
         help="Optional duration in seconds. If omitted, the viewer stays open until closed.",
     )
     args = parser.parse_args(argv)
 
-    scene = args.scene or (PANDA_SCENE if args.robot == "panda" else FR3_SCENE)
+    if args.config is not None:
+        scene = render_config_file(args.config, output_path=args.scene)
+        print(f"rendered scene: {scene}")
+    else:
+        scene = args.scene or (PANDA_SCENE if args.robot == "panda" else FR3_SCENE)
+
     launch_viewer(scene, duration=args.duration)
     return 0
 
