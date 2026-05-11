@@ -32,18 +32,42 @@ SSH host:
 thesis-linux
 ```
 
-Read-only check result:
+Validated working copy:
+
+```text
+/home/calculator/stiffness_copilot_mujoco
+```
+
+Git remote on Mac:
+
+```text
+linux = thesis-linux:/home/calculator/git/stiffness_copilot_mujoco.git
+```
+
+Initial read-only check result:
 
 - host reachable as `calculator-PC`.
 - `/home/calculator/miniconda3-clean3` exists.
 - `/home/calculator/miniconda3-clean3/bin/python` is Python `3.11.4`.
-- clean3 currently does not have `mujoco`.
-- system `python3` currently does not have `mujoco`, `numpy`, or `gymnasium`.
 
-Current Linux status:
+Configured Linux environment:
 
-- machine reachable.
-- Phase 0 Python dependencies still need to be installed before running MuJoCo smoke tests.
+- `.venv` created from `/home/calculator/miniconda3-clean3/bin/python`.
+- package installed with `pip install -e .[dev]`.
+- Menagerie sparse checkout fetched with `scripts/fetch_menagerie.sh`.
+- tests pass with `.venv/bin/python -m pytest tests`.
+- `PYTHON_BIN=.venv/bin/python bash scripts/check_phase0.sh` passes.
+
+Validated Linux smoke tests:
+
+- minimal MuJoCo scene loads and steps.
+- `franka_emika_panda/scene.xml` loads and steps.
+- `franka_fr3/scene.xml` loads and steps.
+
+Version note:
+
+- Mac currently uses MuJoCo `3.4.0`.
+- Project dependency is pinned to MuJoCo `3.4.0` for cross-machine reproducibility.
 
 ## Menagerie
 
@@ -63,4 +87,3 @@ Current local Menagerie revision:
 ```text
 a09bd16
 ```
-

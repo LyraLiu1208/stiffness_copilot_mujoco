@@ -9,7 +9,7 @@ description = "MuJoCo-first peg-in-hole impedance control thesis codebase."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "mujoco>=3.2",
+  "mujoco==3.4.0",
   "numpy>=1.26",
 ]
 
@@ -30,4 +30,3 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
