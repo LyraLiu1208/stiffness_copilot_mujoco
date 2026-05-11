@@ -25,6 +25,12 @@ Open the Panda viewer:
 PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --robot panda
 ```
 
+Open the Panda peg-in-hole scene:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --scene models/scenes/panda_peg_in_hole.xml
+```
+
 Open the FR3 viewer:
 
 ```bash

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import platform
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -15,13 +16,32 @@ if __package__ in (None, ""):
 from stiffness_copilot_mujoco.paths import FR3_SCENE, PANDA_SCENE
 
 
+def load_model(scene_path: Path) -> mujoco.MjModel:
+    try:
+        return mujoco.MjModel.from_xml_path(str(scene_path))
+    except ValueError:
+        xml = scene_path.read_text(encoding="utf-8")
+        if '<include file="panda.xml"/>' not in xml:
+            raise
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".xml",
+            dir=PANDA_SCENE.parent,
+            encoding="utf-8",
+            delete=True,
+        ) as handle:
+            handle.write(xml)
+            handle.flush()
+            return mujoco.MjModel.from_xml_path(handle.name)
+
+
 def launch_viewer(scene_path: Path, *, duration: float | None = None) -> None:
     if not scene_path.exists():
         raise FileNotFoundError(
             f"Franka scene not found: {scene_path}. Fetch MuJoCo Menagerie's Franka folders first."
         )
 
-    model = mujoco.MjModel.from_xml_path(str(scene_path))
+    model = load_model(scene_path)
     data = mujoco.MjData(model)
 
     if duration is None:
@@ -31,8 +51,8 @@ def launch_viewer(scene_path: Path, *, duration: float | None = None) -> None:
     if platform.system() == "Darwin" and not Path(sys.executable).name.startswith("mjpython"):
         raise RuntimeError(
             "MuJoCo passive viewer requires mjpython on macOS. "
-            "Run: PYTHONPATH=src /opt/anaconda3/bin/mjpython -m "
-            "stiffness_copilot_mujoco.franka_viewer --robot panda --duration 5"
+            "Use /opt/anaconda3/bin/mjpython instead of /opt/anaconda3/bin/python3 "
+            "when passing --duration."
         )
 
     with mujoco.viewer.launch_passive(model, data) as viewer:
