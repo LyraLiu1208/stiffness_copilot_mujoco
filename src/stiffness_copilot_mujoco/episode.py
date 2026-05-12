@@ -86,7 +86,6 @@ def sample_scenario(
 
     hole_xy = _uniform_vector(rng, scenario["hole_xy_range"], 2)
     reference_xy_offset = _uniform_vector(rng, scenario["reference_xy_offset_range"], 2)
-    wall_center_radius = float(_uniform_vector(rng, scenario["wall_center_radius_range"], 1)[0])
 
     scene_config = dict(scene_config)
     scene_config["scene"] = dict(scene_config["scene"])
@@ -99,16 +98,10 @@ def sample_scenario(
     hole_pos[0] = float(hole_pos[0] + hole_xy[0])
     hole_pos[1] = float(hole_pos[1] + hole_xy[1])
     scene_config["hole"]["pos"] = hole_pos
-    scene_config["hole"]["wall_center_radius"] = wall_center_radius
-    scene_config["hole"]["target_radius"] = max(
-        0.001,
-        wall_center_radius - float(scene_config["hole"]["wall_radial_half_thickness"]),
-    )
 
     sampled = {
         "hole_xy": hole_xy.tolist(),
         "reference_xy_offset": reference_xy_offset.tolist(),
-        "wall_center_radius": wall_center_radius,
         "base_scene_config": str(base_config_path),
     }
     return scene_config, scenario, sampled

@@ -24,24 +24,17 @@ defaults:
     jam_window_steps: 1500
 
 scenarios:
-  nominal_clean_insert:
-    description: Well-aligned baseline trajectory.
+  nominal_initial_noise:
+    description: Small stochastic initial-condition perturbation.
     hole_xy_range: [-0.001, 0.001]
     reference_xy_offset_range: [-0.001, 0.001]
-    wall_center_radius_range: [0.08, 0.08]
-    thresholds:
-      lateral_success: 0.025
-      orientation_success: 0.05
-      free_space_lateral_failure: 0.030
 
-  tight_clearance_contact:
-    description: Reduced radial tolerance to increase side-wall contact sensitivity.
-    hole_xy_range: [-0.001, 0.001]
-    reference_xy_offset_range: [-0.001, 0.001]
-    wall_center_radius_range: [0.039, 0.041]
+  moderate_initial_noise:
+    description: Moderate stochastic initial-condition perturbation.
+    hole_xy_range: [-0.003, 0.003]
+    reference_xy_offset_range: [-0.003, 0.003]
 
-  lateral_offset_contact:
-    description: Intentional lateral reference offset for correction/contact behavior.
-    hole_xy_range: [-0.001, 0.001]
-    reference_xy_offset_range: [0.006, 0.010]
-    wall_center_radius_range: [0.047, 0.047]
+  wide_initial_noise:
+    description: Wider stochastic initial-condition perturbation.
+    hole_xy_range: [-0.006, 0.006]
+    reference_xy_offset_range: [-0.006, 0.006]

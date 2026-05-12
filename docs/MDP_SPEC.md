@@ -12,6 +12,8 @@ scenario sample -> scripted FSM -> task-space Jacobian DLS -> MuJoCo physics
 
 The scripted FSM is the behavior policy used to generate trajectories. Contact-rich failures are valid data.
 
+Scenarios are stochastic initial-condition distributions. They are not curated benchmark conditions and must not be tuned to produce target success rates, contact frequencies, or failure distributions.
+
 ## Observation
 
 Each timestep records a flat observation vector with this field order:
