@@ -1,0 +1,47 @@
+base_scene_config: configs/scenes/panda_peg_in_hole.yaml
+
+defaults:
+  max_steps: 30000
+  approach_height: 0.18
+  descend_height: 0.012
+  insert_depth: 0.03
+  print_every: 0
+  position_gain: 0.55
+  orientation_gain: 0.7
+  orientation_weight: 1.0
+  max_delta_norm: 0.05
+  insert_max_delta_norm: 0.006
+  max_phase_steps: 18000
+  descend_steps: 6000
+  insert_steps: 12000
+  thresholds:
+    lateral_success: 0.004
+    axis_success: 0.998
+    orientation_success: 0.04
+    free_space_lateral_failure: 0.010
+    jam_normal_force: 20.0
+    jam_depth_window: 0.001
+    jam_window_steps: 1500
+
+scenarios:
+  nominal_clean_insert:
+    description: Well-aligned baseline trajectory.
+    hole_xy_range: [-0.001, 0.001]
+    reference_xy_offset_range: [-0.001, 0.001]
+    wall_center_radius_range: [0.08, 0.08]
+    thresholds:
+      lateral_success: 0.025
+      orientation_success: 0.05
+      free_space_lateral_failure: 0.030
+
+  tight_clearance_contact:
+    description: Reduced radial tolerance to increase side-wall contact sensitivity.
+    hole_xy_range: [-0.001, 0.001]
+    reference_xy_offset_range: [-0.001, 0.001]
+    wall_center_radius_range: [0.039, 0.041]
+
+  lateral_offset_contact:
+    description: Intentional lateral reference offset for correction/contact behavior.
+    hole_xy_range: [-0.001, 0.001]
+    reference_xy_offset_range: [0.006, 0.010]
+    wall_center_radius_range: [0.047, 0.047]

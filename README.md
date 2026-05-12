@@ -97,6 +97,24 @@ Frame conventions are documented in:
 docs/FRAME_CONVENTIONS.md
 ```
 
+The Phase 3 MDP / dataset contract is documented in:
+
+```text
+docs/MDP_SPEC.md
+```
+
+Collect a small scripted dataset across the fixed scenario distribution:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/collect_scripted_data.py --episodes-per-scenario 5 --seed 0
+```
+
+This writes NPZ trajectories and `summary.jsonl` under:
+
+```text
+artifacts/scripted_runs/<run_id>/
+```
+
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 
 ```bash
