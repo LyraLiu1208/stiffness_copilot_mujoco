@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import platform
 import sys
 import time
 from pathlib import Path
@@ -68,8 +67,6 @@ def run_demo(
     if viewer:
         from mujoco import viewer as mujoco_viewer
 
-        if platform.system() == "Darwin" and not Path(sys.executable).name.startswith("mjpython"):
-            raise RuntimeError("Use /opt/anaconda3/bin/mjpython when running --viewer on macOS.")
         with mujoco_viewer.launch_passive(model, data) as handle:
             for _ in range(steps):
                 if not handle.is_running():
