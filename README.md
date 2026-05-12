@@ -112,6 +112,12 @@ docs/MDP_SPEC.md
 docs/DATA_SCHEMA.md
 ```
 
+The Phase 3 review dataset and handoff status are summarized in:
+
+```text
+docs/PHASE3_STATUS.md
+```
+
 Collect a small scripted dataset across the fixed scenario distribution:
 
 ```bash
