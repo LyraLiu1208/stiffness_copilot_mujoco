@@ -61,6 +61,15 @@ def set_arm_position_ctrl(model: mujoco.MjModel, data: mujoco.MjData, ids: Panda
         data.ctrl[actuator_id] = np.clip(q_target[idx], low, high)
 
 
+def set_arm_torque_ctrl(model: mujoco.MjModel, data: mujoco.MjData, ids: PandaArmIds, torque: np.ndarray) -> None:
+    torque = np.asarray(torque, dtype=float)
+    if torque.shape != (7,):
+        raise ValueError(f"Expected torque shape (7,), got {torque.shape}.")
+    for idx, actuator_id in enumerate(ids.actuator_ids):
+        low, high = model.actuator_ctrlrange[actuator_id]
+        data.ctrl[actuator_id] = np.clip(torque[idx], low, high)
+
+
 def hold_current_arm_position(model: mujoco.MjModel, data: mujoco.MjData, ids: PandaArmIds) -> None:
     set_arm_position_ctrl(model, data, ids, arm_qpos(data, ids))
 

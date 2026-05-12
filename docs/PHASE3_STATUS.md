@@ -1,6 +1,6 @@
 # Phase 3 Status: Scripted Data Collection MDP
 
-Phase 3 is frozen as a simulation-only, contact-rich peg-in-hole data generator. It uses a deterministic scripted FSM and task-space Jacobian DLS controller to generate structured trajectories for later analysis. It does not implement RL, impedance learning, stiffness actions, or sim-to-real.
+Phase 3 is a simulation-only, contact-rich peg-in-hole data generator. It uses a deterministic scripted FSM and task-space kinematic pose controller to generate structured trajectories for later analysis. It does not implement RL, impedance learning, stiffness actions, or sim-to-real.
 
 ## Frozen Scope
 
@@ -9,7 +9,7 @@ The Phase 3 system is:
 ```text
 scenario sample
 -> scripted FSM behavior policy
--> task-space Jacobian DLS controller
+-> task-space kinematic pose controller
 -> MuJoCo contact dynamics
 -> structured NPZ + JSONL logging
 ```
@@ -22,7 +22,7 @@ Scenarios are stochastic initial-condition distributions. They are not curated b
 
 - Panda peg-in-hole MuJoCo scene with hand-attached peg.
 - Scripted FSM: `approach -> align -> descend -> insert`.
-- Task-space 6D Jacobian DLS pose controller.
+- Task-space 6D differential IK pose controller.
 - Scenario sampling from `configs/scenarios/scripted_data.yaml`.
 - Episode API with structured `obs`, `u_ref`, `info`, `phase`, and `time` arrays.
 - Frozen dataset schema in `docs/DATA_SCHEMA.md`.

@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 import yaml
 
@@ -13,6 +14,7 @@ DEFAULT_CONFIG = ROOT / "configs" / "scenes" / "panda_peg_in_hole.yaml"
 PANDA_XML = ROOT / "third_party" / "mujoco_menagerie" / "franka_emika_panda" / "panda.xml"
 GENERATED_DIR = ROOT / "models" / "generated"
 GENERATED_PANDA_WITH_PEG = GENERATED_DIR / "panda_with_peg.xml"
+GENERATED_PANDA_WITH_PEG_TORQUE = GENERATED_DIR / "panda_with_peg_torque.xml"
 
 
 def fmt(values: list[float] | tuple[float, ...]) -> str:
@@ -78,16 +80,68 @@ def hand_peg_body_xml(peg: dict[str, object]) -> str:
                       </body>"""
 
 
-def render_panda_with_attached_peg(peg: dict[str, object]) -> Path:
+def _convert_arm_actuators_to_torque(xml: str) -> str:
+    root = ET.fromstring(xml)
+    actuator = root.find("actuator")
+    if actuator is None:
+        raise RuntimeError("Could not find Panda actuator block.")
+
+    torque_limits = {
+        "actuator1": "-87 87",
+        "actuator2": "-87 87",
+        "actuator3": "-87 87",
+        "actuator4": "-87 87",
+        "actuator5": "-12 12",
+        "actuator6": "-12 12",
+        "actuator7": "-12 12",
+    }
+    for idx, child in enumerate(list(actuator)):
+        name = child.get("name")
+        if name not in torque_limits:
+            continue
+        motor = ET.Element(
+            "motor",
+            {
+                "name": name,
+                "joint": f"joint{name.removeprefix('actuator')}",
+                "ctrlrange": torque_limits[name],
+                "forcerange": torque_limits[name],
+            },
+        )
+        actuator[idx] = motor
+
+    keyframe = root.find("keyframe")
+    if keyframe is not None:
+        for key in keyframe.findall("key"):
+            ctrl = key.get("ctrl")
+            if ctrl is None:
+                continue
+            values = ctrl.split()
+            if len(values) >= 7:
+                values[:7] = ["0"] * 7
+                key.set("ctrl", " ".join(values))
+
+    ET.indent(root, space="  ")
+    return ET.tostring(root, encoding="unicode")
+
+
+def render_panda_with_attached_peg(peg: dict[str, object], *, actuator_mode: str = "position") -> Path:
     panda_xml = PANDA_XML.read_text(encoding="utf-8")
     panda_xml = panda_xml.replace('meshdir="assets"', 'meshdir="../../third_party/mujoco_menagerie/franka_emika_panda/assets"', 1)
     insertion_marker = '                      <body name="left_finger" pos="0 0 0.0584">'
     if insertion_marker not in panda_xml:
         raise RuntimeError("Could not find Panda hand insertion point in Menagerie panda.xml.")
     patched = panda_xml.replace(insertion_marker, f"{hand_peg_body_xml(peg)}\n{insertion_marker}", 1)
-    GENERATED_PANDA_WITH_PEG.parent.mkdir(parents=True, exist_ok=True)
-    GENERATED_PANDA_WITH_PEG.write_text(patched, encoding="utf-8")
-    return GENERATED_PANDA_WITH_PEG
+    if actuator_mode == "position":
+        output_path = GENERATED_PANDA_WITH_PEG
+    elif actuator_mode == "torque":
+        output_path = GENERATED_PANDA_WITH_PEG_TORQUE
+        patched = _convert_arm_actuators_to_torque(patched)
+    else:
+        raise ValueError(f"Unsupported scene.actuator_mode {actuator_mode!r}. Use 'position' or 'torque'.")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(patched, encoding="utf-8")
+    return output_path
 
 
 def render(config: dict[str, object]) -> str:
@@ -95,6 +149,7 @@ def render(config: dict[str, object]) -> str:
     robot = scene.get("robot", "panda")
     if robot != "panda":
         raise ValueError(f"Unsupported scene.robot {robot!r}. Current scene generator supports 'panda'.")
+    actuator_mode = str(scene.get("actuator_mode", "position"))
     visual = config["visual"]
     table = config["table"]
     peg = config["peg"]
@@ -104,8 +159,8 @@ def render(config: dict[str, object]) -> str:
     peg_attachment = str(peg.get("attachment", "free"))
     robot_include = "panda.xml"
     if peg_attachment == "hand":
-        robot_include = "../generated/panda_with_peg.xml"
-        render_panda_with_attached_peg(peg)
+        robot_path = render_panda_with_attached_peg(peg, actuator_mode=actuator_mode)
+        robot_include = f"../generated/{robot_path.name}"
 
     return f"""<mujoco model="{scene["name"]}">
   <include file="{robot_include}"/>

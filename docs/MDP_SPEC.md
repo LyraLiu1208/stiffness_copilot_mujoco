@@ -7,7 +7,7 @@ Phase 3 defines a simulation-only, contact-rich peg-in-hole data generator. It d
 The system is a MuJoCo peg-in-hole MDP with a deterministic scripted behavior policy:
 
 ```text
-scenario sample -> scripted FSM -> task-space Jacobian DLS -> MuJoCo physics
+scenario sample -> scripted FSM -> task-space kinematic pose control -> MuJoCo physics
 ```
 
 The scripted FSM is the behavior policy used to generate trajectories. Contact-rich failures are valid data.

@@ -37,7 +37,8 @@ def run_demo(
     approach_height: float,
     position_gain: float,
     orientation_gain: float,
-    orientation_weight: float,
+    integration_dt: float,
+    damping: float,
     max_delta_norm: float,
     viewer: bool,
 ) -> dict[str, float]:
@@ -79,7 +80,8 @@ def run_demo(
             arm_ids,
             position_gain=position_gain,
             orientation_gain=orientation_gain,
-            orientation_weight=orientation_weight,
+            integration_dt=integration_dt,
+            damping=damping,
             max_delta_norm=max_delta_norm,
         )
         set_arm_position_ctrl(model, data, arm_ids, q_target)
@@ -125,7 +127,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--approach-height", type=float, default=0.18)
     parser.add_argument("--position-gain", type=float, default=0.7)
     parser.add_argument("--orientation-gain", type=float, default=0.7)
-    parser.add_argument("--orientation-weight", type=float, default=1.0)
+    parser.add_argument("--integration-dt", type=float, default=1.0)
+    parser.add_argument("--damping", type=float, default=0.0001)
     parser.add_argument("--max-delta-norm", type=float, default=0.08)
     parser.add_argument("--viewer", action="store_true")
     args = parser.parse_args(argv)
@@ -136,7 +139,8 @@ def main(argv: list[str] | None = None) -> int:
         approach_height=args.approach_height,
         position_gain=args.position_gain,
         orientation_gain=args.orientation_gain,
-        orientation_weight=args.orientation_weight,
+        integration_dt=args.integration_dt,
+        damping=args.damping,
         max_delta_norm=args.max_delta_norm,
         viewer=args.viewer,
     )

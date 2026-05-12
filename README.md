@@ -6,7 +6,8 @@ Current scope:
 
 - Phase 0: validate MuJoCo on Mac and Linux.
 - Phase 1: build a small peg-in-hole Gymnasium-compatible environment.
-- Phase 2: add an operational-space impedance controller.
+- Phase 2 / 2.5: add a task-space pose controller.
+- Phase 4: add a parallel fixed task-space impedance prototype.
 
 This repository intentionally starts clean instead of extending the old Isaac/FORGE project.
 
@@ -58,9 +59,14 @@ Run the current Jacobian-based approach prototype:
 /opt/anaconda3/bin/python3 scripts/run_approach_demo.py
 ```
 
-This is a 6D operational-space pose prototype for checking `peg_tip` translational Jacobian,
-rotational Jacobian, orientation error, and pose-level damped least squares. It is not the
-final impedance controller.
+This is a 6D differential IK pose prototype for checking `peg_tip` translational Jacobian,
+rotational Jacobian, orientation error, and pose-level control. It is not the final impedance controller.
+
+Validate the kinematic pose controller in free space:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_pose_controller_free_space.py
+```
 
 Run the staged scripted insertion baseline:
 
@@ -79,7 +85,7 @@ peg contact metrics. The insert phase uses a slower task-space Jacobian update l
 free-space motion. The default controller remains task-space centered:
 
 ```text
-task-space pose target -> Jacobian DLS update -> Panda position actuator command
+task-space pose target -> differential IK update -> Panda position actuator command
 ```
 
 The scripted insertion command exits normally after printing diagnostic outcome flags. Use
@@ -152,6 +158,30 @@ Run the final one-command Phase 3 check:
 
 ```bash
 bash scripts/check_phase3.sh
+```
+
+Run the fixed task-space impedance prototype in the separate torque-actuator scene:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_free_space.py
+```
+
+Run one scripted FSM episode with the fixed impedance controller:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_episode.py --scenario nominal_initial_noise --seed 0
+```
+
+Phase 4 status and actuator details are documented in:
+
+```text
+docs/PHASE4_STATUS.md
+```
+
+Run the one-command controller check:
+
+```bash
+bash scripts/check_controllers.sh
 ```
 
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:

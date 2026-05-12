@@ -451,7 +451,8 @@ def run_episode(
             arm_ids,
             position_gain=float(defaults["position_gain"]),
             orientation_gain=float(defaults["orientation_gain"]),
-            orientation_weight=float(defaults["orientation_weight"]),
+            integration_dt=float(defaults["integration_dt"]),
+            damping=float(defaults["damping"]),
             max_delta_norm=float(defaults["insert_max_delta_norm"] if fsm.phase == "insert" else defaults["max_delta_norm"]),
         )
         set_arm_position_ctrl(model, data, arm_ids, q_target)

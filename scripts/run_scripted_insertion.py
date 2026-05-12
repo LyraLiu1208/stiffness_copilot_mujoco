@@ -219,7 +219,8 @@ def run_fsm(
     insert_depth_target: float,
     position_gain: float,
     orientation_gain: float,
-    orientation_weight: float,
+    integration_dt: float,
+    damping: float,
     max_delta_norm: float,
     insert_max_delta_norm: float,
     print_every: int,
@@ -291,7 +292,8 @@ def run_fsm(
             arm_ids,
             position_gain=position_gain,
             orientation_gain=orientation_gain,
-            orientation_weight=orientation_weight,
+            integration_dt=integration_dt,
+            damping=damping,
             max_delta_norm=insert_max_delta_norm if phase == Phase.INSERT else max_delta_norm,
         )
         set_arm_position_ctrl(model, data, arm_ids, q_target)
@@ -314,7 +316,7 @@ def run_fsm(
             hole_contact_detected = True
             print(f"event=hole_contact_onset step={step} phase={phase.value}", flush=True)
             print_metrics(metrics)
-        if step % print_every == 0:
+        if print_every and step % print_every == 0:
             print_metrics(metrics)
 
         updated_phase = next_phase(
@@ -383,10 +385,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--approach-height", type=float, default=0.18)
     parser.add_argument("--descend-height", type=float, default=0.012)
     parser.add_argument("--insert-depth", type=float, default=0.03)
-    parser.add_argument("--position-gain", type=float, default=0.55)
-    parser.add_argument("--orientation-gain", type=float, default=0.7)
-    parser.add_argument("--orientation-weight", type=float, default=1.0)
-    parser.add_argument("--max-delta-norm", type=float, default=0.05)
+    parser.add_argument("--position-gain", type=float, default=0.95)
+    parser.add_argument("--orientation-gain", type=float, default=0.95)
+    parser.add_argument("--integration-dt", type=float, default=1.0)
+    parser.add_argument("--damping", type=float, default=0.0001)
+    parser.add_argument("--max-delta-norm", type=float, default=0.04)
     parser.add_argument("--insert-max-delta-norm", type=float, default=0.006)
     parser.add_argument("--print-every", type=int, default=500)
     parser.add_argument("--max-phase-steps", type=int, default=18000)
@@ -405,7 +408,8 @@ def main(argv: list[str] | None = None) -> int:
         insert_depth_target=args.insert_depth,
         position_gain=args.position_gain,
         orientation_gain=args.orientation_gain,
-        orientation_weight=args.orientation_weight,
+        integration_dt=args.integration_dt,
+        damping=args.damping,
         max_delta_norm=args.max_delta_norm,
         insert_max_delta_norm=args.insert_max_delta_norm,
         print_every=args.print_every,
