@@ -3,12 +3,16 @@ from __future__ import annotations
 import math
 from pathlib import Path
 import sys
+import tempfile
 
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = ROOT / "configs" / "scenes" / "panda_peg_in_hole.yaml"
+PANDA_XML = ROOT / "third_party" / "mujoco_menagerie" / "franka_emika_panda" / "panda.xml"
+GENERATED_DIR = ROOT / "models" / "generated"
+GENERATED_PANDA_WITH_PEG = GENERATED_DIR / "panda_with_peg.xml"
 
 
 def fmt(values: list[float] | tuple[float, ...]) -> str:
@@ -44,7 +48,9 @@ def wall_geoms(hole: dict[str, object]) -> str:
 
 def peg_body_xml(peg: dict[str, object]) -> str:
     attachment = str(peg.get("attachment", "free"))
-    pos_key = "hand_pos" if attachment == "hand" else "pos"
+    if attachment == "hand":
+        raise ValueError("Hand-attached peg must be rendered inside the Panda hand body.")
+    pos_key = "pos"
     peg_tip_z = -float(peg["half_height"])
     return f"""    <body name="peg" pos="{fmt(peg[pos_key])}">
       <freejoint name="peg_freejoint"/>
@@ -59,11 +65,29 @@ def peg_equality_xml(peg: dict[str, object]) -> str:
         return ""
     if attachment != "hand":
         raise ValueError(f"Unsupported peg.attachment {attachment!r}. Use 'free' or 'hand'.")
-    return """
-  <equality>
-    <weld name="hand_peg_weld" body1="hand" body2="peg" solref="0.002 1" solimp="0.99 0.999 0.0001"/>
-  </equality>
-"""
+    return ""
+
+
+def hand_peg_body_xml(peg: dict[str, object]) -> str:
+    peg_tip_z = float(peg["half_height"])
+    return f"""                      <body name="peg" pos="{fmt(peg["hand_local_pos"])}">
+                        <inertial mass="{peg["mass"]:g}" pos="0 0 0" diaginertia="0.00004 0.00004 0.00002"/>
+                        <site name="peg_tip" pos="0 0 {peg_tip_z:g}" size="0.007" rgba="0.92 0.42 0.24 1"/>
+                        <geom name="peg_body" type="cylinder" size="{peg["radius"]:g} {peg["half_height"]:g}" material="peg_mat"
+                          condim="4" friction="0.9 0.02 0.002" solref="0.004 1" solimp="0.95 0.99 0.001"/>
+                      </body>"""
+
+
+def render_panda_with_attached_peg(peg: dict[str, object]) -> Path:
+    panda_xml = PANDA_XML.read_text(encoding="utf-8")
+    panda_xml = panda_xml.replace('meshdir="assets"', 'meshdir="../../third_party/mujoco_menagerie/franka_emika_panda/assets"', 1)
+    insertion_marker = '                      <body name="left_finger" pos="0 0 0.0584">'
+    if insertion_marker not in panda_xml:
+        raise RuntimeError("Could not find Panda hand insertion point in Menagerie panda.xml.")
+    patched = panda_xml.replace(insertion_marker, f"{hand_peg_body_xml(peg)}\n{insertion_marker}", 1)
+    GENERATED_PANDA_WITH_PEG.parent.mkdir(parents=True, exist_ok=True)
+    GENERATED_PANDA_WITH_PEG.write_text(patched, encoding="utf-8")
+    return GENERATED_PANDA_WITH_PEG
 
 
 def render(config: dict[str, object]) -> str:
@@ -77,9 +101,14 @@ def render(config: dict[str, object]) -> str:
     hole = config["hole"]
     hole_site_z = float(hole["wall_half_height"])
     hole_target_z = float(hole["target_half_height"]) / 2.0
+    peg_attachment = str(peg.get("attachment", "free"))
+    robot_include = "panda.xml"
+    if peg_attachment == "hand":
+        robot_include = "../generated/panda_with_peg.xml"
+        render_panda_with_attached_peg(peg)
 
     return f"""<mujoco model="{scene["name"]}">
-  <include file="panda.xml"/>
+  <include file="{robot_include}"/>
 
   <statistic center="{fmt(visual["statistic_center"])}" extent="{visual["statistic_extent"]:g}"/>
 
@@ -119,7 +148,7 @@ def render(config: dict[str, object]) -> str:
       <geom name="hole_target_volume" type="cylinder" pos="0 0 {hole_target_z:g}" size="{hole["target_radius"]:g} {hole["target_half_height"]:g}" material="target_mat" contype="0" conaffinity="0"/>
     </body>
 
-{peg_body_xml(peg)}
+{peg_body_xml(peg) if peg_attachment == "free" else ""}
   </worldbody>
 {peg_equality_xml(peg)}
 </mujoco>
@@ -135,7 +164,16 @@ def render_config_file(config_path: Path, *, output_path: Path | None = None) ->
     if not target_path.is_absolute():
         target_path = ROOT / target_path
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(render(config), encoding="utf-8")
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        suffix=f"{target_path.suffix}.tmp",
+        dir=target_path.parent,
+        encoding="utf-8",
+        delete=False,
+    ) as handle:
+        handle.write(render(config))
+        tmp_path = Path(handle.name)
+    tmp_path.replace(target_path)
     return target_path
 
 

@@ -65,12 +65,27 @@ def hold_current_arm_position(model: mujoco.MjModel, data: mujoco.MjData, ids: P
     set_arm_position_ctrl(model, data, ids, arm_qpos(data, ids))
 
 
-def site_jacobian(model: mujoco.MjModel, data: mujoco.MjData, site_name: str, ids: PandaArmIds) -> np.ndarray:
+def site_jacobians(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    site_name: str,
+    ids: PandaArmIds,
+) -> tuple[np.ndarray, np.ndarray]:
     site_id = _required_id(model, mujoco.mjtObj.mjOBJ_SITE, site_name)
     jacp = np.zeros((3, model.nv), dtype=float)
     jacr = np.zeros((3, model.nv), dtype=float)
     mujoco.mj_jacSite(model, data, jacp, jacr, site_id)
-    return jacp[:, ids.qvel_addrs]
+    return jacp[:, ids.qvel_addrs], jacr[:, ids.qvel_addrs]
+
+
+def site_jacobian(model: mujoco.MjModel, data: mujoco.MjData, site_name: str, ids: PandaArmIds) -> np.ndarray:
+    jacp, _ = site_jacobians(model, data, site_name, ids)
+    return jacp
+
+
+def site_rot_jacobian(model: mujoco.MjModel, data: mujoco.MjData, site_name: str, ids: PandaArmIds) -> np.ndarray:
+    _, jacr = site_jacobians(model, data, site_name, ids)
+    return jacr
 
 
 def site_velocity(model: mujoco.MjModel, data: mujoco.MjData, site_name: str, ids: PandaArmIds) -> np.ndarray:

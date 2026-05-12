@@ -30,6 +30,14 @@ class PegHoleIds:
     hole_wall_geoms: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class ContactMetrics:
+    peg_contact_count: int
+    peg_hole_contact_count: int
+    peg_normal_force: float
+    min_peg_contact_dist: float | None
+
+
 def load_scene_config(config_path: Path) -> dict[str, Any]:
     return yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
@@ -89,8 +97,33 @@ def hole_center_position(data: mujoco.MjData, ids: PegHoleIds) -> np.ndarray:
     return site_position(data, ids.hole_center_site)
 
 
+def hole_insertion_axis_world() -> np.ndarray:
+    return np.array([0.0, 0.0, -1.0], dtype=float)
+
+
 def peg_hole_delta(data: mujoco.MjData, ids: PegHoleIds) -> np.ndarray:
     return peg_tip_position(data, ids) - hole_center_position(data, ids)
+
+
+def peg_axis_world(data: mujoco.MjData, ids: PegHoleIds) -> np.ndarray:
+    axis = peg_tip_position(data, ids) - body_position(data, ids.peg_body)
+    norm = np.linalg.norm(axis)
+    if norm <= 0.0:
+        raise RuntimeError("Peg axis has zero norm.")
+    return axis / norm
+
+
+def peg_axis_error(data: mujoco.MjData, ids: PegHoleIds, target_axis: np.ndarray) -> np.ndarray:
+    target = np.asarray(target_axis, dtype=float)
+    target = target / np.linalg.norm(target)
+    current = peg_axis_world(data, ids)
+    return np.cross(current, target)
+
+
+def peg_axis_alignment(data: mujoco.MjData, ids: PegHoleIds, target_axis: np.ndarray) -> float:
+    target = np.asarray(target_axis, dtype=float)
+    target = target / np.linalg.norm(target)
+    return float(np.dot(peg_axis_world(data, ids), target))
 
 
 def lateral_error(data: mujoco.MjData, ids: PegHoleIds) -> float:
@@ -105,3 +138,35 @@ def insertion_depth(data: mujoco.MjData, ids: PegHoleIds) -> float:
 
 def is_tip_inside_hole_radius(data: mujoco.MjData, ids: PegHoleIds, geometry: PegHoleGeometry) -> bool:
     return lateral_error(data, ids) <= geometry.radial_clearance
+
+
+def contact_metrics(model: mujoco.MjModel, data: mujoco.MjData, ids: PegHoleIds) -> ContactMetrics:
+    peg_contact_count = 0
+    peg_hole_contact_count = 0
+    peg_normal_force = 0.0
+    min_dist: float | None = None
+    hole_geoms = set(ids.hole_wall_geoms)
+
+    for contact_idx in range(data.ncon):
+        contact = data.contact[contact_idx]
+        geom1 = int(contact.geom1)
+        geom2 = int(contact.geom2)
+        if ids.peg_geom not in (geom1, geom2):
+            continue
+
+        peg_contact_count += 1
+        if geom1 in hole_geoms or geom2 in hole_geoms:
+            peg_hole_contact_count += 1
+
+        force = np.zeros(6, dtype=float)
+        mujoco.mj_contactForce(model, data, contact_idx, force)
+        peg_normal_force += abs(float(force[0]))
+        dist = float(contact.dist)
+        min_dist = dist if min_dist is None else min(min_dist, dist)
+
+    return ContactMetrics(
+        peg_contact_count=peg_contact_count,
+        peg_hole_contact_count=peg_hole_contact_count,
+        peg_normal_force=peg_normal_force,
+        min_peg_contact_dist=min_dist,
+    )

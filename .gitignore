@@ -9,5 +9,5 @@ dist/
 build/
 *.egg-info/
 artifacts/
+models/generated/
 third_party/mujoco_menagerie/
-

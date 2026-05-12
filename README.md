@@ -38,6 +38,7 @@ The config controls the robot and output XML:
 ```yaml
 scene:
   robot: panda
+  initial_keyframe: home
   output: models/scenes/panda_peg_in_hole.xml
 ```
 
@@ -57,7 +58,44 @@ Run the current Jacobian-based approach prototype:
 /opt/anaconda3/bin/python3 scripts/run_approach_demo.py
 ```
 
-This is a kinematic operational-space position prototype for checking `peg_tip` Jacobian/control plumbing. It is not the final impedance controller.
+This is a 6D operational-space pose prototype for checking `peg_tip` translational Jacobian,
+rotational Jacobian, orientation error, and pose-level damped least squares. It is not the
+final impedance controller.
+
+Run the staged scripted insertion baseline:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/run_scripted_insertion.py
+```
+
+The scripted baseline uses four phases:
+
+```text
+approach -> align -> descend -> insert
+```
+
+Each phase prints lateral error, insertion depth, peg-axis alignment, orientation error, and
+peg contact metrics. The insert phase uses a slower task-space Jacobian update limit than
+free-space motion. The default controller remains task-space centered:
+
+```text
+task-space pose target -> Jacobian DLS update -> Panda position actuator command
+```
+
+The scripted insertion command exits normally after printing diagnostic outcome flags. Use
+`--strict` when you want nonzero exit status for failed success criteria.
+
+On macOS, open the same FSM in the MuJoCo viewer with:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/run_scripted_insertion.py --viewer
+```
+
+Frame conventions are documented in:
+
+```text
+docs/FRAME_CONVENTIONS.md
+```
 
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 
