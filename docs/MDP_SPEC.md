@@ -45,6 +45,18 @@ The controlled end-effector site is `peg_tip`. Contact state is compact:
 
 Raw contact counts and distances stay in `info`.
 
+## Regime Check
+
+Phase 3 datasets should be checked for regime existence, not optimized for success rate. The required diagnostic questions are:
+
+```text
+Do episodes enter insert?
+Does contact onset occur in insert rather than approach/align?
+Do any trajectories reach deep contact?
+```
+
+Zero success rate is acceptable if the dataset still contains deep contact trajectories and labeled failures. Do not tune scenario geometry or controller gains to balance success and failure counts.
+
 ## Reference Command
 
 Phase 3 logs the scripted motion reference:

@@ -115,6 +115,12 @@ This writes NPZ trajectories and `summary.jsonl` under:
 artifacts/scripted_runs/<run_id>/
 ```
 
+Summarize contact regime statistics for a collected run:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/analyze_scripted_run.py artifacts/scripted_runs/<run_id>
+```
+
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 
 ```bash

@@ -298,12 +298,12 @@ def _failure_mode(
 ) -> str:
     if success:
         return "success"
-    if pre_contact_max_lateral > free_space_lateral_failure:
-        return "free_space_drift"
     if max_normal_force > jam_normal_force and not reached_depth:
         return "contact_jamming"
     if reached_depth and final_lateral > radial_clearance:
         return "lateral_offset_failure"
+    if pre_contact_max_lateral > free_space_lateral_failure:
+        return "free_space_drift"
     if not reached_depth:
         return "incomplete_insertion"
     if final_phase != "done":
