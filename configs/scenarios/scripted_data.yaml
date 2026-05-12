@@ -14,6 +14,7 @@ defaults:
   max_phase_steps: 18000
   descend_steps: 6000
   insert_steps: 12000
+  friction_scale_range: [0.95, 1.05]
   thresholds:
     lateral_success: 0.004
     axis_success: 0.998

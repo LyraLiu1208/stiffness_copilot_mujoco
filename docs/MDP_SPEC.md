@@ -45,6 +45,12 @@ The controlled end-effector site is `peg_tip`. Contact state is compact:
 
 Raw contact counts and distances stay in `info`.
 
+The exact array schema, dimensions, and units are frozen in:
+
+```text
+docs/DATA_SCHEMA.md
+```
+
 ## Regime Check
 
 Phase 3 datasets should be checked for regime existence, not optimized for success rate. The required diagnostic questions are:
@@ -101,12 +107,33 @@ orientation_error <= threshold
 Failure modes:
 
 ```text
+success
 free_space_drift
 contact_jamming
 lateral_offset_failure
 incomplete_insertion
 timeout
 ```
+
+Failure label priority is:
+
+```text
+success -> contact_jamming -> lateral_offset_failure -> free_space_drift -> incomplete_insertion -> timeout
+```
+
+`contact_jamming` is a proxy label, not a directly observed physical truth. It requires peg-hole contact, high normal force, and insufficient insertion-depth progress over a fixed timestep window.
+
+## Scenario Sampling
+
+Scenarios are stochastic initial-condition distributions. They may sample:
+
+```text
+hole XY perturbation
+reference XY perturbation
+small per-episode peg/hole friction scale
+```
+
+They must not alter clearance or controller gains to shape success rate, contact frequency, or failure distribution.
 
 ## Dataset Files
 
@@ -128,4 +155,16 @@ u_ref
 info
 phase
 time
+```
+
+Validate a run with:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/check_dataset_schema.py artifacts/scripted_runs/<run_id>
+```
+
+Plot representative trajectories with:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/plot_scripted_run.py artifacts/scripted_runs/<run_id>
 ```

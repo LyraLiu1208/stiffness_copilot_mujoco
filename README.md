@@ -91,6 +91,14 @@ On macOS, open the same FSM in the MuJoCo viewer with:
 PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/run_scripted_insertion.py --viewer
 ```
 
+View one sampled Phase 3 scenario episode with the same scenario config used by the data collector:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_scripted_episode.py --scenario nominal_initial_noise --seed 0
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_scripted_episode.py --scenario moderate_initial_noise --seed 100000
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_scripted_episode.py --scenario wide_initial_noise --seed 200000
+```
+
 Frame conventions are documented in:
 
 ```text
@@ -101,6 +109,7 @@ The Phase 3 MDP / dataset contract is documented in:
 
 ```text
 docs/MDP_SPEC.md
+docs/DATA_SCHEMA.md
 ```
 
 Collect a small scripted dataset across the fixed scenario distribution:
@@ -119,6 +128,24 @@ Summarize contact regime statistics for a collected run:
 
 ```bash
 /opt/anaconda3/bin/python3 scripts/analyze_scripted_run.py artifacts/scripted_runs/<run_id>
+```
+
+Validate the saved dataset schema:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/check_dataset_schema.py artifacts/scripted_runs/<run_id>
+```
+
+Plot representative depth/lateral/force curves:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/plot_scripted_run.py artifacts/scripted_runs/<run_id>
+```
+
+Run the final one-command Phase 3 check:
+
+```bash
+bash scripts/check_phase3.sh
 ```
 
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:

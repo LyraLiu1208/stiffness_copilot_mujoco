@@ -32,6 +32,7 @@ from stiffness_copilot_mujoco.scene_metrics import (
     peg_hole_ids,
     peg_tip_position,
 )
+from stiffness_copilot_mujoco.schema import validate_episode_arrays
 
 
 DEFAULT_SCENARIO_CONFIG = PROJECT_ROOT / "configs" / "scenarios" / "scripted_data.yaml"
@@ -86,6 +87,8 @@ def sample_scenario(
 
     hole_xy = _uniform_vector(rng, scenario["hole_xy_range"], 2)
     reference_xy_offset = _uniform_vector(rng, scenario["reference_xy_offset_range"], 2)
+    friction_scale_range = scenario.get("friction_scale_range", scenario_config["defaults"].get("friction_scale_range", [1.0, 1.0]))
+    friction_scale = float(_uniform_vector(rng, friction_scale_range, 1)[0])
 
     scene_config = dict(scene_config)
     scene_config["scene"] = dict(scene_config["scene"])
@@ -102,6 +105,7 @@ def sample_scenario(
     sampled = {
         "hole_xy": hole_xy.tolist(),
         "reference_xy_offset": reference_xy_offset.tolist(),
+        "friction_scale": friction_scale,
         "base_scene_config": str(base_config_path),
     }
     return scene_config, scenario, sampled
@@ -135,6 +139,11 @@ def reset_from_config(model: mujoco.MjModel, data: mujoco.MjData, config: dict[s
             raise KeyError(f"MuJoCo keyframe {initial_keyframe!r} was not found.")
         mujoco.mj_resetDataKeyframe(model, data, key_id)
     mujoco.mj_forward(model, data)
+
+
+def apply_contact_friction_scale(model: mujoco.MjModel, task_ids, friction_scale: float) -> None:
+    geom_ids = (task_ids.peg_geom, *task_ids.hole_wall_geoms)
+    model.geom_friction[list(geom_ids), :] *= friction_scale
 
 
 def phase_target(
@@ -294,11 +303,12 @@ def _failure_mode(
     free_space_lateral_failure: float,
     max_normal_force: float,
     jam_normal_force: float,
+    jam_detected: bool,
     final_phase: str,
 ) -> str:
     if success:
         return "success"
-    if max_normal_force > jam_normal_force and not reached_depth:
+    if jam_detected and max_normal_force >= jam_normal_force:
         return "contact_jamming"
     if reached_depth and final_lateral > radial_clearance:
         return "lateral_offset_failure"
@@ -329,6 +339,7 @@ def run_episode(
 
     geometry = geometry_from_config(scene_config)
     task_ids = peg_hole_ids(model, segments=geometry.segments)
+    apply_contact_friction_scale(model, task_ids, float(sampled["friction_scale"]))
     arm_ids = panda_arm_ids(model)
     hold_current_arm_position(model, data, arm_ids)
     peg_tip_site_id = model.site("peg_tip").id
@@ -348,6 +359,11 @@ def run_episode(
     contact_onset_step = -1
     max_normal_force = 0.0
     pre_contact_max_lateral = 0.0
+    jam_detected = False
+    jam_onset_step = -1
+    jam_depth_window = float(thresholds["jam_depth_window"])
+    jam_window_steps = int(thresholds["jam_window_steps"])
+    jam_normal_force = float(thresholds["jam_normal_force"])
 
     max_steps = int(scenario.get("max_steps", defaults["max_steps"]))
     for step in range(max_steps + 1):
@@ -393,6 +409,15 @@ def run_episode(
             contact_onset_step = step
         if hole_contacts > 0:
             hole_contact_detected = True
+
+        if not jam_detected and len(info_rows) > jam_window_steps:
+            window = np.vstack(info_rows[-jam_window_steps:])
+            window_hole_contact = np.any(window[:, 5] > 0)
+            window_max_force = float(np.max(window[:, 6]))
+            window_depth_gain = float(window[-1, 0] - window[0, 0])
+            if window_hole_contact and window_max_force >= jam_normal_force and window_depth_gain <= jam_depth_window:
+                jam_detected = True
+                jam_onset_step = step
 
         next_name = next_phase(
             phase=fsm.phase,
@@ -456,6 +481,7 @@ def run_episode(
         free_space_lateral_failure=float(thresholds["free_space_lateral_failure"]),
         max_normal_force=max_normal_force,
         jam_normal_force=float(thresholds["jam_normal_force"]),
+        jam_detected=jam_detected,
         final_phase=fsm.phase,
     )
     summary = {
@@ -472,6 +498,8 @@ def run_episode(
         "hole_contact_detected": hole_contact_detected,
         "contact_onset_step": contact_onset_step,
         "max_normal_force": max_normal_force,
+        "jam_detected": jam_detected,
+        "jam_onset_step": jam_onset_step,
         "reached_depth": reached_depth,
         "within_radial_clearance": within_radial_clearance,
         "radial_clearance": geometry.radial_clearance,
@@ -485,6 +513,7 @@ def run_episode(
         "phase": phase_arr,
         "time": time_arr,
     }
+    validate_episode_arrays(arrays, summary)
     return EpisodeResult(
         timesteps=len(time_arr),
         arrays=arrays,
