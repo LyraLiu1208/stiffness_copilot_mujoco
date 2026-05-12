@@ -38,24 +38,24 @@ The review run was generated with:
 PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/collect_scripted_data.py \
   --episodes-per-scenario 5 \
   --seed 0 \
-  --run-id phase3_review_seed0
+  --run-id phase3_pose_controller_review_seed0
 ```
 
 Validation and analysis:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/check_dataset_schema.py artifacts/scripted_runs/phase3_review_seed0
-/opt/anaconda3/bin/python3 scripts/analyze_scripted_run.py artifacts/scripted_runs/phase3_review_seed0
-/opt/anaconda3/bin/python3 scripts/plot_scripted_run.py artifacts/scripted_runs/phase3_review_seed0
+/opt/anaconda3/bin/python3 scripts/check_dataset_schema.py artifacts/scripted_runs/phase3_pose_controller_review_seed0
+/opt/anaconda3/bin/python3 scripts/analyze_scripted_run.py artifacts/scripted_runs/phase3_pose_controller_review_seed0
+/opt/anaconda3/bin/python3 scripts/plot_scripted_run.py artifacts/scripted_runs/phase3_pose_controller_review_seed0
 ```
 
 Observed regime summary:
 
 ```text
 episodes: 15
-entered_insert: 10
-contact_in_insert: 10
-deep_contact: 10
+entered_insert: 11
+contact_in_insert: 11
+deep_contact: 11
 early_contact: 0
 ```
 
@@ -63,14 +63,14 @@ Per-scenario summary:
 
 | Scenario | Episodes | Success | Failure Modes | Entered Insert | Contact in Insert | Deep Contact |
 | --- | ---: | ---: | --- | ---: | ---: | ---: |
-| nominal_initial_noise | 5 | 0 | lateral_offset_failure: 5 | 5 | 5 | 5 |
-| moderate_initial_noise | 5 | 0 | contact_jamming: 1, incomplete_insertion: 2, lateral_offset_failure: 2 | 3 | 3 | 3 |
-| wide_initial_noise | 5 | 0 | incomplete_insertion: 3, lateral_offset_failure: 2 | 2 | 2 | 2 |
+| nominal_initial_noise | 5 | 0 | lateral_offset_failure: 2, contact_jamming: 3 | 5 | 5 | 5 |
+| moderate_initial_noise | 5 | 0 | contact_jamming: 2, incomplete_insertion: 1, lateral_offset_failure: 2 | 4 | 4 | 4 |
+| wide_initial_noise | 5 | 0 | incomplete_insertion: 3, lateral_offset_failure: 1, contact_jamming: 1 | 2 | 2 | 2 |
 
 The generated artifacts are intentionally ignored by git:
 
 ```text
-artifacts/scripted_runs/phase3_review_seed0/
+artifacts/scripted_runs/phase3_pose_controller_review_seed0/
 ```
 
 ## Interpretation
