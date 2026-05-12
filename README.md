@@ -51,6 +51,14 @@ peg:
   attachment: hand
 ```
 
+Run the current Jacobian-based approach prototype:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/run_approach_demo.py
+```
+
+This is a kinematic operational-space position prototype for checking `peg_tip` Jacobian/control plumbing. It is not the final impedance controller.
+
 For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
 
 ```bash
