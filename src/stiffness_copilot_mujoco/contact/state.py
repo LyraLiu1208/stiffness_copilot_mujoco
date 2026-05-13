@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from stiffness_copilot_mujoco.scene_metrics import PegHoleIds
+from stiffness_copilot_mujoco.sim.ids import PegHoleIds
 
 
 @dataclass(frozen=True)
@@ -123,3 +123,4 @@ def contact_state_vector(state: ContactState) -> np.ndarray:
             np.array([state.penetration_depth, state.contact_velocity], dtype=float),
         ]
     )
+

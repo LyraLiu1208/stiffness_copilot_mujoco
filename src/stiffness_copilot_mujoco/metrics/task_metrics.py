@@ -8,6 +8,8 @@ import mujoco
 import numpy as np
 import yaml
 
+from stiffness_copilot_mujoco.sim.ids import PegHoleIds
+
 
 @dataclass(frozen=True)
 class PegHoleGeometry:
@@ -18,16 +20,6 @@ class PegHoleGeometry:
     hole_wall_half_height: float
     radial_clearance: float
     segments: int
-
-
-@dataclass(frozen=True)
-class PegHoleIds:
-    peg_body: int
-    hole_body: int
-    peg_tip_site: int
-    hole_center_site: int
-    peg_geom: int
-    hole_wall_geoms: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -57,27 +49,6 @@ def geometry_from_config(config: dict[str, Any]) -> PegHoleGeometry:
         hole_wall_half_height=float(hole["wall_half_height"]),
         radial_clearance=hole_inner_radius - peg_radius,
         segments=int(hole["segments"]),
-    )
-
-
-def _required_id(model: mujoco.MjModel, obj_type: mujoco.mjtObj, name: str) -> int:
-    obj_id = mujoco.mj_name2id(model, obj_type, name)
-    if obj_id < 0:
-        raise KeyError(f"MuJoCo object {name!r} of type {obj_type!r} was not found.")
-    return int(obj_id)
-
-
-def peg_hole_ids(model: mujoco.MjModel, *, segments: int) -> PegHoleIds:
-    return PegHoleIds(
-        peg_body=_required_id(model, mujoco.mjtObj.mjOBJ_BODY, "peg"),
-        hole_body=_required_id(model, mujoco.mjtObj.mjOBJ_BODY, "hole_fixture"),
-        peg_tip_site=_required_id(model, mujoco.mjtObj.mjOBJ_SITE, "peg_tip"),
-        hole_center_site=_required_id(model, mujoco.mjtObj.mjOBJ_SITE, "hole_center"),
-        peg_geom=_required_id(model, mujoco.mjtObj.mjOBJ_GEOM, "peg_body"),
-        hole_wall_geoms=tuple(
-            _required_id(model, mujoco.mjtObj.mjOBJ_GEOM, f"hole_wall_{idx:02d}")
-            for idx in range(segments)
-        ),
     )
 
 
@@ -170,3 +141,4 @@ def contact_metrics(model: mujoco.MjModel, data: mujoco.MjData, ids: PegHoleIds)
         peg_normal_force=peg_normal_force,
         min_peg_contact_dist=min_dist,
     )
+

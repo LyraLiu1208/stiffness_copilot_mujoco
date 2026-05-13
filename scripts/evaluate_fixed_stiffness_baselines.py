@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from stiffness_copilot_mujoco.evaluation.fixed_stiffness_baselines import (  # noqa: E402
+    DEFAULT_OUTPUT_ROOT,
+    evaluate_fixed_stiffness_baselines,
+)
+from stiffness_copilot_mujoco.rollouts.fixed_impedance import RolloutConfig  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Evaluate paired fixed low/high stiffness baselines.")
+    parser.add_argument("--episodes", type=int, default=50)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--config", type=Path, default=None)
+    parser.add_argument("--gain-config", type=Path, default=None)
+    parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
+    parser.add_argument("--run-id", default=None)
+    parser.add_argument("--approach-hold-steps", type=int, default=600)
+    parser.add_argument("--descend-steps", type=int, default=1200)
+    parser.add_argument("--insert-steps", type=int, default=1800)
+    parser.add_argument("--final-hold-steps", type=int, default=400)
+    parser.add_argument("--print-every", type=int, default=0)
+    args = parser.parse_args(argv)
+
+    base = RolloutConfig()
+    config = RolloutConfig(
+        config_path=args.config or base.config_path,
+        gain_config_path=args.gain_config or base.gain_config_path,
+        approach_hold_steps=args.approach_hold_steps,
+        descend_steps=args.descend_steps,
+        insert_steps=args.insert_steps,
+        final_hold_steps=args.final_hold_steps,
+        approach_height=base.approach_height,
+        descend_height=base.descend_height,
+        insert_depth=base.insert_depth,
+        site_name=base.site_name,
+        print_every=args.print_every,
+    )
+    result = evaluate_fixed_stiffness_baselines(
+        episodes=args.episodes,
+        seed=args.seed,
+        config=config,
+        output_root=args.output_root,
+        run_id=args.run_id,
+        print_every=args.print_every,
+    )
+    print(f"wrote: {result.output_dir}")
+    for baseline, aggregate in result.aggregate.items():
+        print(
+            f"{baseline}: episodes={aggregate['episodes']} "
+            f"contact={aggregate['contact_count']} "
+            f"mean_depth={aggregate['mean_final_depth']:.6f} "
+            f"mean_lat={aggregate['mean_final_lateral_error']:.6f} "
+            f"max_normal={aggregate['max_max_normal_force']:.3f}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+

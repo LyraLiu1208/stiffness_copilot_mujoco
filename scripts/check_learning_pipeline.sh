@@ -6,8 +6,8 @@ cd "$ROOT"
 
 export PYTHONPATH=src
 PYTHON="${PYTHON:-/opt/anaconda3/bin/python3}"
-DATASET="$ROOT/artifacts/learning_datasets/learning_v1_check.npz"
-MODEL="$ROOT/artifacts/models/supervised_baseline_v1_check.npz"
+DATASET="$ROOT/artifacts/datasets/learning_v1/learning_v1_check.npz"
+MODEL="$ROOT/artifacts/models/supervised_baseline/supervised_baseline_v1_check.npz"
 
 "$PYTHON" -m compileall src scripts
 "$PYTHON" scripts/check_contact_state.py

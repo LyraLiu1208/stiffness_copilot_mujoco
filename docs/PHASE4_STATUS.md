@@ -1,146 +1,133 @@
-# Phase 4 Status: Fixed Task-Space Impedance Validation
+# Phase 4 Status: Fixed-Stiffness Baselines
 
-Phase 4 is the current active controller foundation for the simplified Stiffness Copilot system. It uses a torque-level task-space impedance / OSC controller in a MuJoCo Panda peg-in-hole scene.
+Phase 4 is now the fixed task-space impedance foundation for the simplified Stiffness Copilot system. It is not RL, not learned stiffness, and not a success-rate benchmark.
 
-This phase is not RL, not variable stiffness learning, and not a success-rate benchmark.
-
-## Active Controller Path
+The active controller is a torque-level Panda `peg_tip` operational-space impedance controller:
 
 ```text
 desired peg_tip pose
 -> fixed task-space stiffness/damping
 -> task-space inertia Mx = (J M^-1 J^T)^-1
--> task torque J^T Mx (Kp * twist_error - Kd * xdot)
+-> task wrench
+-> joint torque J^T F
 -> nullspace posture torque
 -> qfrc_bias compensation
 -> MuJoCo torque motor ctrl
 ```
 
-Active files:
+The controller structure is adapted from `kevinzakka/mjctrl` `opspace.py`; attribution is recorded in `THIRD_PARTY_NOTICES.md`.
+
+## Active Structure
 
 ```text
 configs/scenes/panda_peg_in_hole_torque.yaml
 configs/controllers/fixed_impedance.yaml
-src/stiffness_copilot_mujoco/opspace_impedance.py
-src/stiffness_copilot_mujoco/phase4_schema.py
-src/stiffness_copilot_mujoco/trajectory_schema.py
-src/stiffness_copilot_mujoco/rollout_observation.py
+
+src/stiffness_copilot_mujoco/sim/
+src/stiffness_copilot_mujoco/controllers/
+src/stiffness_copilot_mujoco/contact/
+src/stiffness_copilot_mujoco/metrics/
+src/stiffness_copilot_mujoco/rollouts/
+src/stiffness_copilot_mujoco/evaluation/
+src/stiffness_copilot_mujoco/learning/
+src/stiffness_copilot_mujoco/visualization/
 ```
 
-The controller structure is adapted from `kevinzakka/mjctrl` `opspace.py`. Attribution is recorded in `THIRD_PARTY_NOTICES.md`.
+`scripts/` is now a thin CLI layer. Long-term rollout, evaluation, controller, contact, and learning logic lives under `src/`.
 
-## Gain Profiles
+## Fixed Baselines
 
-The nominal profile matches the original fixed Phase 4 gains:
+The formal evaluation baselines are:
 
 ```text
-position_stiffness = [100, 100, 100]
-orientation_stiffness = [50, 50, 50]
-damping_ratio = 1.0
+low stiffness baseline  -> soft profile
+high stiffness baseline -> stiff profile
 ```
 
-The `soft`, `nominal`, and `stiff` profiles are validation gains. They test contact sensitivity; they are not tuned for insertion success.
+They are evaluation references, not learning targets. Future learned stiffness methods should be compared against these two baselines under the same paired randomized protocol.
 
 ## Commands
 
-Free-space tracking:
+Evaluate paired low/high baselines:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_free_space.py
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/evaluate_fixed_stiffness_baselines.py \
+  --episodes 50 \
+  --seed 0
 ```
 
-Deterministic contact validation:
+Plot each baseline separately:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_contact_validation.py
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/plot_fixed_stiffness_baselines.py \
+  artifacts/evaluations/fixed_stiffness_baselines/fixed_stiffness_baselines_seed0
 ```
 
-Analyze and plot:
+View a live low/high rollout:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/analyze_phase4_validation.py artifacts/phase4_validation/<run_id>
-/opt/anaconda3/bin/python3 scripts/plot_phase4_validation.py artifacts/phase4_validation/<run_id>
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_fixed_stiffness_baseline.py --baseline low --seed 0
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_fixed_stiffness_baseline.py --baseline high --seed 0
 ```
 
-Gain sensitivity:
+Run the active pipeline check:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/run_phase4_gain_sweep.py \
-  --run-prefix phase4_gain_sweep_v1 \
-  --offset-sweep 0.012 0.014 0.016
+bash scripts/check_current_pipeline.sh
 ```
 
-Smoke check:
+## Artifacts
 
-```bash
-bash scripts/check_phase4_contact_validation.sh
-```
-
-## Validation Results
-
-Offset sweep:
+Evaluation results are written to:
 
 ```text
-artifacts/phase4_validation/phase4_offset_sweep_v1
+artifacts/evaluations/fixed_stiffness_baselines/<run_id>/
+  run_config.json
+  summary.jsonl
+  aggregate.json
+  plots/
 ```
 
-| Offset | Contact | Jam proxy | Final depth | Final lateral | Max normal force | Max torque |
-| ---: | :---: | :---: | ---: | ---: | ---: | ---: |
-| 0 mm | no | no | 0.030000 | 0.000002 | 0.000 | 47.670 |
-| 4 mm | no | no | 0.030000 | 0.003998 | 0.000 | 46.042 |
-| 8 mm | no | no | 0.030000 | 0.007998 | 0.000 | 44.414 |
-| 10 mm | no | no | 0.030000 | 0.009998 | 0.000 | 43.600 |
-| 12 mm | no | no | 0.030000 | 0.011998 | 0.000 | 42.785 |
-| 14 mm | yes | no | 0.029847 | 0.012675 | 15.210 | 41.971 |
-| 16 mm | yes | yes | -0.014184 | 0.016651 | 66.575 | 41.157 |
-
-Gain sweep:
+Learning datasets and models use long-term paths:
 
 ```text
-artifacts/phase4_validation/phase4_gain_sweep_v1_soft
-artifacts/phase4_validation/phase4_gain_sweep_v1_nominal
-artifacts/phase4_validation/phase4_gain_sweep_v1_stiff
+artifacts/datasets/learning_v1/<run_id>.npz
+artifacts/models/supervised_baseline/<run_id>.npz
 ```
 
-| Profile | Offset | Contact | Jam proxy | Final depth | Max normal force | Max torque |
-| --- | ---: | :---: | :---: | ---: | ---: | ---: |
-| soft | 12 mm | no | no | 0.030000 | 0.000 | 36.288 |
-| soft | 14 mm | yes | no | 0.029833 | 6.590 | 35.881 |
-| soft | 16 mm | yes | yes | -0.014224 | 53.323 | 35.474 |
-| nominal | 12 mm | no | no | 0.030000 | 0.000 | 42.785 |
-| nominal | 14 mm | yes | no | 0.029847 | 15.210 | 41.971 |
-| nominal | 16 mm | yes | yes | -0.014184 | 66.575 | 41.157 |
-| stiff | 12 mm | no | no | 0.030000 | 0.000 | 55.779 |
-| stiff | 14 mm | yes | yes | -0.013920 | 76.954 | 54.151 |
-| stiff | 16 mm | yes | yes | -0.014129 | 78.916 | 52.523 |
+## Baseline Run: seed 0
+
+Formal baseline run:
+
+```text
+artifacts/evaluations/fixed_stiffness_baselines/fixed_stiffness_baselines_seed0
+```
+
+Protocol:
+
+```text
+episodes = 50
+seed = 0
+xy offset radius ~ Uniform(0.0, 0.018)
+xy offset angle ~ Uniform(-pi, pi)
+low/high use the same sampled offsets
+```
+
+Aggregate result:
+
+| Baseline | Profile | Episodes | Contact | Completion-like | Mean depth | Mean lateral | Mean max normal | Max normal | Mean max torque | Torque saturation |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| low | soft | 50 | 22 | 30 | 0.012949 | 0.010712 | 38.949 | 112.436 | 39.138 | 0 |
+| high | stiff | 50 | 16 | 36 | 0.019221 | 0.009548 | 40.050 | 197.811 | 67.177 | 0 |
 
 Interpretation:
 
-- Fixed impedance gives a readable contact boundary: 14 mm enters contact and can still progress for soft/nominal, while 16 mm jams.
-- Higher stiffness increases force and makes jamming more likely.
-- No tested profile produced torque saturation.
-- This supports the Phase 5 direction: learn stiffness, not torque.
+- Both baselines are stable under the current paired randomized protocol; neither produced torque saturation.
+- The high-stiffness baseline reaches larger mean final depth and more completion-like outcomes in this run.
+- The high-stiffness baseline also produces the largest observed normal-force spike, so it is not simply "better"; it is a stiffer reference with higher contact-force risk.
+- The low-stiffness baseline contacts more often and has lower maximum contact force, but more episodes end shallow or laterally offset.
+- These two baselines are now the fixed references for later learned-stiffness evaluation.
 
-## Phase 5 Handoff
+## Handoff
 
-Phase 5 should build a privileged-contact stiffness-label dataset on top of the active Phase 4 tooling.
-
-The current minimum learning pipeline is implemented as Learning Dataset v1:
-
-```text
-docs/LEARNING_DATASET_V1.md
-scripts/collect_learning_dataset_v1.py
-scripts/check_learning_dataset_v1.py
-scripts/train_supervised_baseline.py
-```
-
-It provides a real rollout dataset and a small offline supervised baseline without privileged labels, phase classification, jamming/slip labels, or SPD modeling.
-
-Planned label progression:
-
-```text
-Phase 5A v0: diagonal translational stiffness [kx, ky, kz]
-Phase 5B: translational K_3x3 SPD via SPD-safe parameterization
-```
-
-The final target is `K_3x3` SPD, not an unconstrained flattened 9-vector.
+The current baseline and learning pipeline support the next step: design learned stiffness targets. The temporary supervised target remains diagonal `[kx, ky, kz]`; the final planned target is translational `K_3x3` SPD via an SPD-safe parameterization.

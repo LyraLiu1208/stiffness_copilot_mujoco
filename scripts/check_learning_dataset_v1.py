@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from stiffness_copilot_mujoco.learning_schema import validate_learning_dataset
+from stiffness_copilot_mujoco.learning.dataset_schema import validate_learning_dataset
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -7,7 +7,7 @@ This is the minimal offline supervised dataset format for the simplified Stiffne
 Datasets are compressed NPZ files:
 
 ```text
-artifacts/learning_datasets/<name>.npz
+artifacts/datasets/learning_v1/<name>.npz
 ```
 
 Required arrays:
@@ -46,7 +46,7 @@ extract_contact_state(sim) -> ContactState
 implemented in:
 
 ```text
-src/stiffness_copilot_mujoco/contact_state.py
+src/stiffness_copilot_mujoco/contact/state.py
 ```
 
 ## Commands
@@ -55,28 +55,28 @@ Collect the default 100-episode dataset:
 
 ```bash
 PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/collect_learning_dataset_v1.py \
-  --output artifacts/learning_datasets/learning_v1_100ep.npz \
+  --output artifacts/datasets/learning_v1/learning_v1_100ep.npz \
   --episodes 100
 ```
 
 Validate the dataset:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/check_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
+/opt/anaconda3/bin/python3 scripts/check_learning_dataset_v1.py artifacts/datasets/learning_v1/learning_v1_100ep.npz
 ```
 
 Inspect dataset statistics:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/inspect_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
+/opt/anaconda3/bin/python3 scripts/inspect_learning_dataset_v1.py artifacts/datasets/learning_v1/learning_v1_100ep.npz
 ```
 
 Train the minimal supervised baseline:
 
 ```bash
 /opt/anaconda3/bin/python3 scripts/train_supervised_baseline.py \
-  artifacts/learning_datasets/learning_v1_100ep.npz \
-  --output artifacts/models/supervised_baseline_v1_100ep.npz
+  artifacts/datasets/learning_v1/learning_v1_100ep.npz \
+  --output artifacts/models/supervised_baseline/supervised_baseline_v1_100ep.npz
 ```
 
 Run a quick end-to-end pipeline check:

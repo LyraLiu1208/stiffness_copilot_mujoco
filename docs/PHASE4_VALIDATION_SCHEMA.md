@@ -1,74 +1,48 @@
-# Phase 4 Fixed-Impedance Validation Schema
+# Fixed-Stiffness Baseline Evaluation Schema
 
-Phase 4 validation traces characterize the fixed task-space impedance controller in the torque-actuator Panda scene. They are controller-validation data and the immediate precursor to the Phase 5 stiffness-label dataset.
-
-Each run is written to:
+Fixed-stiffness evaluation compares the two formal baselines:
 
 ```text
-artifacts/phase4_validation/<run_id>/
+low  -> soft profile
+high -> stiff profile
+```
+
+Runs are paired: each sampled `xy_offset` is evaluated once with `low` and once with `high`.
+
+## Output
+
+```text
+artifacts/evaluations/fixed_stiffness_baselines/<run_id>/
   run_config.json
   summary.jsonl
-  centered.npz
-  small_lateral_offset.npz
-  moderate_lateral_offset.npz
-  large_lateral_offset.npz
+  aggregate.json
+  plots/
 ```
 
-## Arrays
+## Sampling
 
-Each case NPZ contains:
+Default protocol:
 
 ```text
-obs        float64 [T, 42]
-u_ref      float64 [T, 19]
-impedance  float64 [T, 58]
-info       float64 [T, 9]
-phase      int32   [T]
-time       float64 [T]
+episodes = 50
+seed = 0
+xy offset radius ~ Uniform(0.0, 0.018)
+xy offset angle ~ Uniform(-pi, pi)
 ```
 
-`obs`, `u_ref`, and `info` use the shared trajectory field definitions in `src/stiffness_copilot_mujoco/trajectory_schema.py`. `phase` uses local validation phases:
-
-```text
-0 approach_hold
-1 descend
-2 insert
-3 final_hold
-4 done
-```
-
-## Impedance Fields
-
-| Field | Width | Unit | Meaning |
-| --- | ---: | --- | --- |
-| desired_position | 3 | m | commanded `peg_tip` position in world frame |
-| desired_rotation_matrix | 9 | unitless | commanded `peg_tip` rotation matrix, row-major |
-| position_error | 3 | m | desired minus current `peg_tip` position |
-| orientation_error | 3 | rad | task-space orientation error vector |
-| task_linear_velocity | 3 | m/s | `peg_tip` translational velocity from task Jacobian |
-| task_angular_velocity | 3 | rad/s | `peg_tip` angular velocity from task Jacobian |
-| stiffness_diag | 6 | N/m, Nm/rad | fixed task-space stiffness diagonal |
-| damping_diag | 6 | Ns/m, Nms/rad | fixed task-space damping diagonal |
-| task_wrench | 6 | N, Nm | operational-space wrench before `J^T` mapping |
-| raw_joint_torque | 7 | Nm | unclipped arm torque requested by OSC |
-| commanded_joint_torque | 7 | Nm | arm torque after motor `ctrlrange` clipping |
-| max_abs_commanded_torque | 1 | Nm | maximum absolute clipped arm torque this step |
-| torque_saturation_flag | 1 | bool | `1` if raw torque exceeded a motor `ctrlrange` |
+The same sampled cases are used for both baselines.
 
 ## Summary Fields
 
-`summary.jsonl` contains one JSON object per deterministic validation case:
+`summary.jsonl` contains one row per baseline episode:
 
 ```text
-case_name
-gain_profile
-position_stiffness
-orientation_stiffness
-damping_ratio
+baseline
+profile
+seed
+episode_id
 xy_offset
-yaw_offset
 steps
-termination_reason
 final_depth
 final_lateral_error
 final_axis_alignment
@@ -77,55 +51,61 @@ contact_detected
 hole_contact_detected
 contact_onset_step
 max_normal_force
+mean_normal_force_contact
+max_tangential_force
+max_penetration_depth
 max_abs_commanded_torque
 torque_saturation_count
-jam_detected
-jam_onset_step
-radial_clearance
-final_phase
+depth_progress_after_contact
+completion_like
 ```
 
-The `termination_reason` is diagnostic only. Phase 4 is not optimized for success rate.
+`completion_like` is a diagnostic proxy only. This evaluation is for contact behavior and fixed-stiffness comparison, not for claiming task success.
 
 ## Commands
 
-Run the default deterministic validation suite:
+Run the default evaluation:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_contact_validation.py
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/evaluate_fixed_stiffness_baselines.py
 ```
 
-Run a systematic lateral offset sweep:
+Run a quick smoke test:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_contact_validation.py \
-  --run-id phase4_offset_sweep_v1 \
-  --offset-sweep 0.000 0.004 0.008 0.010 0.012 0.014 0.016
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/evaluate_fixed_stiffness_baselines.py --episodes 3 --seed 0
 ```
 
-Validate the saved trace schema:
+Live visualization:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/check_phase4_validation_schema.py artifacts/phase4_validation/<run_id>
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_fixed_stiffness_baseline.py --baseline low --seed 0
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_fixed_stiffness_baseline.py --baseline high --seed 0
 ```
 
-Analyze and plot a saved run:
+Generate per-baseline plots:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/analyze_phase4_validation.py artifacts/phase4_validation/<run_id>
-/opt/anaconda3/bin/python3 scripts/plot_phase4_validation.py artifacts/phase4_validation/<run_id>
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/plot_fixed_stiffness_baselines.py \
+  artifacts/evaluations/fixed_stiffness_baselines/<run_id>
 ```
 
-Run fixed-gain sensitivity validation:
+The plotting command creates:
 
-```bash
-/opt/anaconda3/bin/python3 scripts/run_phase4_gain_sweep.py \
-  --run-prefix phase4_gain_sweep_v1 \
-  --offset-sweep 0.012 0.014 0.016
-```
-
-Run the smoke check:
-
-```bash
-bash scripts/check_phase4_contact_validation.sh
+```text
+plots/
+  low/
+    final_depth_hist.png
+    final_lateral_error_hist.png
+    max_normal_force_hist.png
+    lateral_vs_depth.png
+    normal_force_vs_depth.png
+    torque_hist.png
+  high/
+    final_depth_hist.png
+    final_lateral_error_hist.png
+    max_normal_force_hist.png
+    lateral_vs_depth.png
+    normal_force_vs_depth.png
+    torque_hist.png
 ```

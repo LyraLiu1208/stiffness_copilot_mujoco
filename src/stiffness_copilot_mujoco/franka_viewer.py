@@ -14,7 +14,7 @@ if __package__ in (None, ""):
     sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from stiffness_copilot_mujoco.paths import PANDA_SCENE
-from scripts.render_scene_xml import DEFAULT_CONFIG, render_config_file
+from stiffness_copilot_mujoco.sim.scene import DEFAULT_CONFIG, render_config_file
 
 
 def load_model(scene_path: Path) -> mujoco.MjModel:

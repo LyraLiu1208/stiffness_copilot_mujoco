@@ -5,7 +5,7 @@ import numpy as np
 
 from stiffness_copilot_mujoco.panda_control import PandaArmIds, arm_qvel, site_jacobians
 from stiffness_copilot_mujoco.pose_math import orientation_error, site_rotation
-from stiffness_copilot_mujoco.scene_metrics import (
+from stiffness_copilot_mujoco.metrics.task_metrics import (
     contact_metrics,
     hole_center_position,
     hole_insertion_axis_world,

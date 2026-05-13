@@ -12,14 +12,15 @@ for path in (ROOT, ROOT / "src"):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from scripts.render_scene_xml import ROOT as PROJECT_ROOT, render_config_file
-from stiffness_copilot_mujoco.contact_state import ContactQuery, extract_contact_state
+from stiffness_copilot_mujoco.contact.state import ContactQuery, extract_contact_state
+from stiffness_copilot_mujoco.controllers.impedance import load_task_space_impedance_gains, task_space_impedance_torque
 from stiffness_copilot_mujoco.franka_viewer import load_model
-from stiffness_copilot_mujoco.opspace_impedance import load_task_space_impedance_gains, task_space_impedance_torque
 from stiffness_copilot_mujoco.panda_control import arm_qpos, panda_arm_ids, set_arm_torque_ctrl
 from stiffness_copilot_mujoco.pose_math import site_rotation
 from stiffness_copilot_mujoco.rollout_observation import reset_from_config
-from stiffness_copilot_mujoco.scene_metrics import geometry_from_config, hole_center_position, load_scene_config, peg_hole_ids
+from stiffness_copilot_mujoco.metrics.task_metrics import geometry_from_config, hole_center_position, load_scene_config
+from stiffness_copilot_mujoco.sim.ids import peg_hole_ids
+from stiffness_copilot_mujoco.sim.scene import ROOT as PROJECT_ROOT, render_config_file
 
 
 DEFAULT_TORQUE_CONFIG = PROJECT_ROOT / "configs" / "scenes" / "panda_peg_in_hole_torque.yaml"
