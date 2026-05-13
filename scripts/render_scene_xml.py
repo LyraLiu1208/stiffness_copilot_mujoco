@@ -10,7 +10,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = ROOT / "configs" / "scenes" / "panda_peg_in_hole.yaml"
+DEFAULT_CONFIG = ROOT / "configs" / "scenes" / "panda_peg_in_hole_torque.yaml"
 PANDA_XML = ROOT / "third_party" / "mujoco_menagerie" / "franka_emika_panda" / "panda.xml"
 GENERATED_DIR = ROOT / "models" / "generated"
 GENERATED_PANDA_WITH_PEG = GENERATED_DIR / "panda_with_peg.xml"

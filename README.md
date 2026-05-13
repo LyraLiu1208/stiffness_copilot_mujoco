@@ -1,194 +1,127 @@
 # Stiffness Copilot MuJoCo
 
-MuJoCo-first codebase for a simplified stiffness-copilot thesis system.
+MuJoCo-first simplified Stiffness Copilot codebase for Panda peg-in-hole. The current active path is torque-level task-space impedance control and stiffness-label data preparation. Old Phase 2/3 scripted-position-control tooling has been removed from the active workspace; those results remain in git history.
 
-Current scope:
+## Scope
 
-- Phase 0: validate MuJoCo on Mac and Linux.
-- Phase 1: build a small peg-in-hole Gymnasium-compatible environment.
-- Phase 2 / 2.5: add a task-space pose controller.
-- Phase 4: add a parallel fixed task-space impedance prototype.
+- Single Franka Panda with hand-attached peg.
+- MuJoCo simulation only.
+- Peg-in-hole only.
+- No end-to-end PPO.
+- No direct torque policy.
+- Future policy output is stiffness / impedance, not joint torque.
+- Current final stiffness target is translational `K_3x3` SPD; diagonal `[kx, ky, kz]` may be used only as a temporary v0 label.
 
-This repository intentionally starts clean instead of extending the old Isaac/FORGE project.
+## Setup
 
-## Franka Viewer
-
-Scene parameters live in:
-
-```text
-configs/scenes/panda_peg_in_hole.yaml
-```
-
-After changing scene parameters, the viewer regenerates the XML automatically.
-
-Fetch the Franka/Panda model files from MuJoCo Menagerie if `third_party/mujoco_menagerie` is missing:
+Fetch MuJoCo Menagerie Panda files if missing:
 
 ```bash
 git clone --depth=1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie third_party/mujoco_menagerie
 git -C third_party/mujoco_menagerie sparse-checkout set --skip-checks franka_emika_panda franka_fr3 README.md LICENSE
 ```
 
-Open the configured scene:
+Open the current torque scene:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole.yaml
+PYTHONPATH=src /opt/anaconda3/bin/python3 -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole_torque.yaml
 ```
 
-The config controls the robot and output XML:
-
-```yaml
-scene:
-  robot: panda
-  initial_keyframe: home
-  output: models/scenes/panda_peg_in_hole.xml
-```
-
-If `--config` is omitted, the same default config is used.
-
-The initial peg-in-hole scene uses a cylindrical peg and a primitive approximate round hole made from 16 box wall segments.
-By default, the peg is welded to the Panda hand as a simple tool:
-
-```yaml
-peg:
-  attachment: hand
-```
-
-Run the current Jacobian-based approach prototype:
+On macOS, use `mjpython` for the passive viewer:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/run_approach_demo.py
+PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole_torque.yaml --duration 5
 ```
 
-This is a 6D differential IK pose prototype for checking `peg_tip` translational Jacobian,
-rotational Jacobian, orientation error, and pose-level control. It is not the final impedance controller.
+## Active Commands
 
-Validate the kinematic pose controller in free space:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_pose_controller_free_space.py
-```
-
-Run the staged scripted insertion baseline:
-
-```bash
-/opt/anaconda3/bin/python3 scripts/run_scripted_insertion.py
-```
-
-The scripted baseline uses four phases:
-
-```text
-approach -> align -> descend -> insert
-```
-
-Each phase prints lateral error, insertion depth, peg-axis alignment, orientation error, and
-peg contact metrics. The insert phase uses a slower task-space Jacobian update limit than
-free-space motion. The default controller remains task-space centered:
-
-```text
-task-space pose target -> differential IK update -> Panda position actuator command
-```
-
-The scripted insertion command exits normally after printing diagnostic outcome flags. Use
-`--strict` when you want nonzero exit status for failed success criteria.
-
-On macOS, open the same FSM in the MuJoCo viewer with:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/run_scripted_insertion.py --viewer
-```
-
-View one sampled Phase 3 scenario episode with the same scenario config used by the data collector:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_scripted_episode.py --scenario nominal_initial_noise --seed 0
-PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_scripted_episode.py --scenario moderate_initial_noise --seed 100000
-PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/view_scripted_episode.py --scenario wide_initial_noise --seed 200000
-```
-
-Frame conventions are documented in:
-
-```text
-docs/FRAME_CONVENTIONS.md
-```
-
-The Phase 3 MDP / dataset contract is documented in:
-
-```text
-docs/MDP_SPEC.md
-docs/DATA_SCHEMA.md
-```
-
-The Phase 3 review dataset and handoff status are summarized in:
-
-```text
-docs/PHASE3_STATUS.md
-```
-
-Collect a small scripted dataset across the fixed scenario distribution:
-
-```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/collect_scripted_data.py --episodes-per-scenario 5 --seed 0
-```
-
-This writes NPZ trajectories and `summary.jsonl` under:
-
-```text
-artifacts/scripted_runs/<run_id>/
-```
-
-Summarize contact regime statistics for a collected run:
-
-```bash
-/opt/anaconda3/bin/python3 scripts/analyze_scripted_run.py artifacts/scripted_runs/<run_id>
-```
-
-Validate the saved dataset schema:
-
-```bash
-/opt/anaconda3/bin/python3 scripts/check_dataset_schema.py artifacts/scripted_runs/<run_id>
-```
-
-Plot representative depth/lateral/force curves:
-
-```bash
-/opt/anaconda3/bin/python3 scripts/plot_scripted_run.py artifacts/scripted_runs/<run_id>
-```
-
-Run the final one-command Phase 3 check:
-
-```bash
-bash scripts/check_phase3.sh
-```
-
-Run the fixed task-space impedance prototype in the separate torque-actuator scene:
+Free-space fixed-impedance smoke test:
 
 ```bash
 PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_free_space.py
 ```
 
-Run one scripted FSM episode with the fixed impedance controller:
+Deterministic contact validation:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_episode.py --scenario nominal_initial_noise --seed 0
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_contact_validation.py
 ```
 
-Phase 4 status and actuator details are documented in:
-
-```text
-docs/PHASE4_STATUS.md
-```
-
-Run the one-command controller check:
+Lateral offset sweep:
 
 ```bash
-bash scripts/check_controllers.sh
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_contact_validation.py \
+  --run-id phase4_offset_sweep_v1 \
+  --offset-sweep 0.000 0.004 0.008 0.010 0.012 0.014 0.016
 ```
 
-For a short auto-closing viewer session on macOS, use `mjpython` because MuJoCo's passive viewer requires it:
+Analyze and plot a saved validation run:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole.yaml --duration 5
+/opt/anaconda3/bin/python3 scripts/analyze_phase4_validation.py artifacts/phase4_validation/<run_id>
+/opt/anaconda3/bin/python3 scripts/plot_phase4_validation.py artifacts/phase4_validation/<run_id>
 ```
+
+Fixed-impedance gain sensitivity validation:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/run_phase4_gain_sweep.py \
+  --run-prefix phase4_gain_sweep_v1 \
+  --offset-sweep 0.012 0.014 0.016
+```
+
+One-command Phase 4 smoke check:
+
+```bash
+bash scripts/check_phase4_contact_validation.sh
+```
+
+Collect a 100-episode learning dataset:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/collect_learning_dataset_v1.py \
+  --output artifacts/learning_datasets/learning_v1_100ep.npz \
+  --episodes 100
+```
+
+Validate and train the minimal supervised baseline:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/check_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
+/opt/anaconda3/bin/python3 scripts/train_supervised_baseline.py \
+  artifacts/learning_datasets/learning_v1_100ep.npz \
+  --output artifacts/models/supervised_baseline_v1_100ep.npz
+```
+
+Quick learning-pipeline smoke check:
+
+```bash
+bash scripts/check_learning_pipeline.sh
+```
+
+Full current-pipeline smoke check:
+
+```bash
+bash scripts/check_current_pipeline.sh
+```
+
+## Active Files
+
+- `configs/scenes/panda_peg_in_hole_torque.yaml`: active Panda peg-in-hole torque scene.
+- `configs/controllers/fixed_impedance.yaml`: fixed impedance gain profiles.
+- `src/stiffness_copilot_mujoco/opspace_impedance.py`: torque-level OSC / Cartesian impedance controller.
+- `src/stiffness_copilot_mujoco/phase4_schema.py`: validation trace schema.
+- `src/stiffness_copilot_mujoco/trajectory_schema.py`: shared observation/reference/info field definitions.
+- `src/stiffness_copilot_mujoco/rollout_observation.py`: rollout observation collection.
+- `src/stiffness_copilot_mujoco/contact_state.py`: world-frame contact extraction.
+- `src/stiffness_copilot_mujoco/learning_schema.py`: minimal offline dataset schema.
+
+## Documentation
+
+- `docs/FRAME_CONVENTIONS.md`
+- `docs/PHASE4_STATUS.md`
+- `docs/PHASE4_VALIDATION_SCHEMA.md`
+- `docs/LEARNING_DATASET_V1.md`
 
 ## Open Source References
 
@@ -196,5 +129,3 @@ PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_vi
 - MuJoCo docs: https://mujoco.readthedocs.io/
 - MuJoCo Menagerie: https://github.com/google-deepmind/mujoco_menagerie
 - mjctrl: https://github.com/kevinzakka/mjctrl
-- Gymnasium: https://github.com/Farama-Foundation/Gymnasium
-- Stable-Baselines3: https://github.com/DLR-RM/stable-baselines3

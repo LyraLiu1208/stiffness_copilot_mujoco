@@ -1,6 +1,6 @@
 # Frame Conventions
 
-This project uses MuJoCo world-frame quantities for the scripted baseline and operational-space controllers.
+This project uses MuJoCo world-frame quantities for peg-in-hole validation and operational-space impedance control.
 
 ## World Frame
 
@@ -32,4 +32,4 @@ This project uses MuJoCo world-frame quantities for the scripted baseline and op
 - Pose targets are expressed in the world frame.
 - Translational error is `target_position - current_position`.
 - Rotational error is computed from current and target site rotation matrices in world coordinates.
-- The first scripted baseline controls the `peg_tip` site pose, not the hand pose.
+- The active impedance controller controls the `peg_tip` site pose, not the hand pose.

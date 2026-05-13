@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import mujoco
 import numpy as np
+import yaml
 
-from stiffness_copilot_mujoco.opspace_position import orientation_error, site_rotation
 from stiffness_copilot_mujoco.panda_control import PandaArmIds, arm_qpos, arm_qvel, site_jacobians
+from stiffness_copilot_mujoco.pose_math import orientation_error, site_rotation
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,47 @@ class TaskSpaceImpedanceCommand:
     linear_velocity: np.ndarray
     angular_velocity: np.ndarray
     task_inertia: np.ndarray
+
+
+def _tuple_floats(value: Any, *, length: int, name: str) -> tuple[float, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(f"{name} must be a list or tuple.")
+    result = tuple(float(item) for item in value)
+    if len(result) != length:
+        raise ValueError(f"{name} must have length {length}, got {len(result)}.")
+    return result
+
+
+def gains_from_mapping(mapping: dict[str, Any]) -> TaskSpaceImpedanceGains:
+    return TaskSpaceImpedanceGains(
+        position_stiffness=_tuple_floats(mapping["position_stiffness"], length=3, name="position_stiffness"),
+        orientation_stiffness=_tuple_floats(mapping["orientation_stiffness"], length=3, name="orientation_stiffness"),
+        nullspace_stiffness=_tuple_floats(mapping["nullspace_stiffness"], length=7, name="nullspace_stiffness"),
+        damping_ratio=float(mapping["damping_ratio"]),
+        position_twist_gain=float(mapping["position_twist_gain"]),
+        orientation_twist_gain=float(mapping["orientation_twist_gain"]),
+        integration_dt=float(mapping["integration_dt"]),
+        task_inertia_pinv_rcond=float(mapping["task_inertia_pinv_rcond"]),
+    )
+
+
+def load_gain_profiles(config_path: Path) -> dict[str, dict[str, Any]]:
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    profiles = config.get("profiles", {})
+    if not isinstance(profiles, dict) or not profiles:
+        raise ValueError(f"No gain profiles found in {config_path}.")
+    return profiles
+
+
+def load_task_space_impedance_gains(config_path: Path, profile: str | None = None) -> tuple[str, TaskSpaceImpedanceGains]:
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    profiles = config.get("profiles", {})
+    if not isinstance(profiles, dict) or not profiles:
+        raise ValueError(f"No gain profiles found in {config_path}.")
+    selected = profile or str(config.get("default_profile", "nominal"))
+    if selected not in profiles:
+        raise KeyError(f"Unknown impedance gain profile {selected!r}. Available: {', '.join(sorted(profiles))}")
+    return selected, gains_from_mapping(profiles[selected])
 
 
 def _arm_inverse_mass_matrix(model: mujoco.MjModel, data: mujoco.MjData, ids: PandaArmIds) -> np.ndarray:

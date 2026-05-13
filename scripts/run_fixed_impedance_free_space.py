@@ -12,19 +12,22 @@ if __package__ in (None, ""):
 
 from scripts.render_scene_xml import ROOT as PROJECT_ROOT, render_config_file
 from stiffness_copilot_mujoco.franka_viewer import load_model
-from stiffness_copilot_mujoco.opspace_impedance import TaskSpaceImpedanceGains, task_space_impedance_torque
-from stiffness_copilot_mujoco.opspace_position import site_rotation
+from stiffness_copilot_mujoco.opspace_impedance import load_task_space_impedance_gains, task_space_impedance_torque
 from stiffness_copilot_mujoco.panda_control import arm_qpos, panda_arm_ids, set_arm_torque_ctrl
+from stiffness_copilot_mujoco.pose_math import site_rotation
+from stiffness_copilot_mujoco.rollout_observation import reset_from_config
 from stiffness_copilot_mujoco.scene_metrics import hole_center_position, load_scene_config, peg_hole_ids, peg_tip_position
-from stiffness_copilot_mujoco.episode import reset_from_config
 
 
 DEFAULT_TORQUE_CONFIG = PROJECT_ROOT / "configs" / "scenes" / "panda_peg_in_hole_torque.yaml"
+DEFAULT_GAIN_CONFIG = PROJECT_ROOT / "configs" / "controllers" / "fixed_impedance.yaml"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate fixed task-space impedance in free space.")
     parser.add_argument("--config", type=Path, default=DEFAULT_TORQUE_CONFIG)
+    parser.add_argument("--gain-config", type=Path, default=DEFAULT_GAIN_CONFIG)
+    parser.add_argument("--gain-profile", default=None)
     parser.add_argument("--steps", type=int, default=3000)
     parser.add_argument("--target-offset", type=float, nargs=3, default=[0.0, 0.0, 0.16])
     parser.add_argument("--print-every", type=int, default=250)
@@ -41,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     task_ids = peg_hole_ids(model, segments=int(scene_config["hole"]["segments"]))
     target_position = hole_center_position(data, task_ids) + np.asarray(args.target_offset, dtype=float)
     target_rotation = site_rotation(data, model.site("peg_tip").id)
-    gains = TaskSpaceImpedanceGains()
+    gain_profile, gains = load_task_space_impedance_gains(args.gain_config, args.gain_profile)
 
     initial_error = float(np.linalg.norm(target_position - peg_tip_position(data, task_ids)))
     max_torque = 0.0
@@ -70,6 +73,7 @@ def main(argv: list[str] | None = None) -> int:
 
     final_error = float(np.linalg.norm(target_position - peg_tip_position(data, task_ids)))
     print(f"rendered_scene={scene_path}")
+    print(f"gain_profile={gain_profile}")
     print(f"initial_position_error={initial_error:.6f}")
     print(f"final_position_error={final_error:.6f}")
     print(f"max_abs_commanded_torque={max_torque:.3f}")

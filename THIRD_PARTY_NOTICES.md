@@ -4,7 +4,6 @@
 
 This project adapts controller structure from `kevinzakka/mjctrl`, especially:
 
-- `diffik.py` / `diffik_nullspace.py` style damped least-squares differential IK
 - `opspace.py` style operational-space control with task-space inertia, nullspace posture control, and MuJoCo bias-force compensation
 
 Source: https://github.com/kevinzakka/mjctrl

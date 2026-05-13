@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         "--config",
         type=Path,
         default=DEFAULT_CONFIG,
-        help="YAML scene config. Defaults to configs/scenes/panda_peg_in_hole.yaml.",
+        help="YAML scene config. Defaults to configs/scenes/panda_peg_in_hole_torque.yaml.",
     )
     parser.add_argument(
         "--duration",
