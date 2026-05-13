@@ -88,6 +88,7 @@ Validate and train the minimal supervised baseline:
 
 ```bash
 /opt/anaconda3/bin/python3 scripts/check_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
+/opt/anaconda3/bin/python3 scripts/inspect_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
 /opt/anaconda3/bin/python3 scripts/train_supervised_baseline.py \
   artifacts/learning_datasets/learning_v1_100ep.npz \
   --output artifacts/models/supervised_baseline_v1_100ep.npz

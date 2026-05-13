@@ -65,6 +65,12 @@ Validate the dataset:
 /opt/anaconda3/bin/python3 scripts/check_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
 ```
 
+Inspect dataset statistics:
+
+```bash
+/opt/anaconda3/bin/python3 scripts/inspect_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
+```
+
 Train the minimal supervised baseline:
 
 ```bash
@@ -88,3 +94,7 @@ bash scripts/check_current_pipeline.sh
 ## Current Scope
 
 The baseline target is diagonal translational stiffness `[kx, ky, kz]`. This is a temporary v0 target. The planned later target is translational `K_3x3` SPD with an SPD-safe parameterization.
+
+The current supervised task predicts the fixed gain profile used during rollout from `state/action/contact_state/reward_proxy`. This is a pipeline sanity task, not the final policy objective.
+
+Training uses an episode-level train/validation split so adjacent timesteps from the same rollout do not leak across the split.

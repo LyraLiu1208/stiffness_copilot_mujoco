@@ -14,7 +14,7 @@ if str(ROOT / "src") not in sys.path:
 from stiffness_copilot_mujoco.learning_schema import validate_learning_dataset
 
 
-def _load_dataset(path: Path) -> tuple[np.ndarray, np.ndarray, dict]:
+def _load_dataset(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
     with np.load(path, allow_pickle=False) as data:
         arrays = {key: data[key] for key in data.files if key != "metadata"}
         metadata = json.loads(str(data["metadata"]))
@@ -22,7 +22,8 @@ def _load_dataset(path: Path) -> tuple[np.ndarray, np.ndarray, dict]:
     reward = arrays["reward_proxy"][:, None]
     features = np.concatenate([arrays["state"], arrays["action"], arrays["contact_state"], reward], axis=1)
     target = arrays["stiffness_target"]
-    return features.astype(np.float64), target.astype(np.float64), metadata
+    episode_id = arrays["episode_id"]
+    return features.astype(np.float64), target.astype(np.float64), episode_id.astype(np.int64), metadata
 
 
 def _standardize(train: np.ndarray, value: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -34,11 +35,13 @@ def _standardize(train: np.ndarray, value: np.ndarray) -> tuple[np.ndarray, np.n
 
 def train(dataset: Path, output: Path, *, epochs: int, hidden_dim: int, lr: float, seed: int) -> dict:
     rng = np.random.default_rng(seed)
-    x, y, metadata = _load_dataset(dataset)
-    indices = rng.permutation(x.shape[0])
-    split = max(1, int(0.8 * len(indices)))
-    train_idx = indices[:split]
-    val_idx = indices[split:] if split < len(indices) else indices[:1]
+    x, y, episode_id, metadata = _load_dataset(dataset)
+    episodes = rng.permutation(np.unique(episode_id))
+    split = max(1, int(0.8 * len(episodes)))
+    train_episodes = episodes[:split]
+    val_episodes = episodes[split:] if split < len(episodes) else episodes[:1]
+    train_idx = np.flatnonzero(np.isin(episode_id, train_episodes))
+    val_idx = np.flatnonzero(np.isin(episode_id, val_episodes))
     x_train_raw, y_train_raw = x[train_idx], y[train_idx]
     x_val_raw, y_val_raw = x[val_idx], y[val_idx]
 
@@ -117,6 +120,10 @@ def train(dataset: Path, output: Path, *, epochs: int, hidden_dim: int, lr: floa
         "dataset": str(dataset),
         "output": str(output),
         "samples": int(x.shape[0]),
+        "train_episodes": int(len(train_episodes)),
+        "val_episodes": int(len(val_episodes)),
+        "train_samples": int(len(train_idx)),
+        "val_samples": int(len(val_idx)),
         "input_dim": int(input_dim),
         "target_dim": int(output_dim),
         "initial_train_loss": history[0][1],
