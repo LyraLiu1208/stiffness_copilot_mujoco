@@ -31,8 +31,8 @@ hole:
   pos: [0.52, 0.0, 0.235]
   shape: regular
   segments: 6
-  wall_center_radius: 0.025
-  wall_tangent_half_length: 0.013
+  wall_center_radius: 0.022186533479473212
+  wall_tangent_half_length: 0.0125
   wall_radial_half_thickness: 0.003
   wall_half_height: 0.030
   completion_lateral_tolerance: 0.001

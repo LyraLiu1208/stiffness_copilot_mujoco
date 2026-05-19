@@ -1,5 +1,5 @@
 <mujoco model="residual_bc_star">
-  <include file="../generated/panda_with_peg_torque.xml"/>
+  <include file="../generated/panda_with_peg_residual_bc_star_torque.xml"/>
 
   <statistic center="0.45 0 0.45" extent="1.1"/>
 

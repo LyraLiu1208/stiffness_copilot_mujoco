@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal
@@ -24,7 +25,7 @@ from stiffness_copilot_mujoco.panda_control import arm_qpos, panda_arm_ids, set_
 from stiffness_copilot_mujoco.pose_math import site_rotation
 from stiffness_copilot_mujoco.rollout_observation import reset_from_config
 from stiffness_copilot_mujoco.sim.ids import peg_hole_ids
-from stiffness_copilot_mujoco.sim.scene import ROOT, render_config_file
+from stiffness_copilot_mujoco.sim.scene import ROOT, render_config_file, render_config_to_file
 
 
 BaselineName = Literal["low", "high"]
@@ -33,6 +34,7 @@ StepCallback = Callable[[int, str, mujoco.MjModel, mujoco.MjData, dict[str, floa
 
 DEFAULT_TORQUE_CONFIG = ROOT / "configs" / "scenes" / "panda_peg_in_hole_torque.yaml"
 DEFAULT_GAIN_CONFIG = ROOT / "configs" / "controllers" / "fixed_impedance.yaml"
+DEFAULT_EVAL_SCENE = ROOT / "models" / "scenes" / "panda_peg_in_hole_torque_eval.xml"
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,26 @@ class RolloutConfig:
     def total_steps(self) -> int:
         scheduled = self.approach_hold_steps + self.descend_steps + self.insert_steps + self.final_hold_steps
         return scheduled if self.max_steps is None else min(scheduled, self.max_steps)
+
+
+@dataclass(frozen=True)
+class RolloutPerturbation:
+    hole_xy_offset: tuple[float, float] = (0.0, 0.0)
+    hole_yaw_offset: float = 0.0
+    teleop_noise_xy_amplitude: float = 0.0
+    teleop_noise_cycles: float = 1.0
+    teleop_noise_phase_x: float = 0.0
+    teleop_noise_phase_y: float = 0.0
+
+    def to_dict(self) -> dict[str, float | list[float]]:
+        return {
+            "hole_xy_offset": [float(self.hole_xy_offset[0]), float(self.hole_xy_offset[1])],
+            "hole_yaw_offset": float(self.hole_yaw_offset),
+            "teleop_noise_xy_amplitude": float(self.teleop_noise_xy_amplitude),
+            "teleop_noise_cycles": float(self.teleop_noise_cycles),
+            "teleop_noise_phase_x": float(self.teleop_noise_phase_x),
+            "teleop_noise_phase_y": float(self.teleop_noise_phase_y),
+        }
 
 
 @dataclass(frozen=True)
@@ -79,6 +101,7 @@ class EpisodeSummary:
     torque_saturation_count: int
     depth_progress_after_contact: float
     completion_like: bool
+    perturbation: dict[str, float | list[float]] | None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -103,6 +126,7 @@ class EpisodeSummary:
             "torque_saturation_count": self.torque_saturation_count,
             "depth_progress_after_contact": self.depth_progress_after_contact,
             "completion_like": self.completion_like,
+            "perturbation": self.perturbation,
         }
 
 
@@ -145,6 +169,47 @@ def target_position_for_phase(
     return hole_center + np.array([xy_offset[0], xy_offset[1], z_offset], dtype=float)
 
 
+def target_position_with_teleop_noise(
+    target_position: np.ndarray,
+    *,
+    step: int,
+    config: RolloutConfig,
+    perturbation: RolloutPerturbation | None,
+) -> np.ndarray:
+    if perturbation is None or perturbation.teleop_noise_xy_amplitude <= 0.0:
+        return target_position
+    progress = min(max(step / max(config.total_steps, 1), 0.0), 1.0)
+    envelope = np.sin(np.pi * progress)
+    if envelope <= 0.0:
+        return target_position
+    angle = 2.0 * np.pi * perturbation.teleop_noise_cycles * progress
+    noise = perturbation.teleop_noise_xy_amplitude * envelope * np.array(
+        [
+            np.sin(angle + perturbation.teleop_noise_phase_x),
+            np.sin(angle + perturbation.teleop_noise_phase_y),
+            0.0,
+        ],
+        dtype=float,
+    )
+    return target_position + noise
+
+
+def scene_for_rollout(config_path: Path, perturbation: RolloutPerturbation | None) -> tuple[Path, dict]:
+    scene_config = load_scene_config(config_path)
+    if perturbation is None:
+        return render_config_file(config_path), scene_config
+
+    randomized = copy.deepcopy(scene_config)
+    hole = randomized["hole"]
+    hole_pos = list(hole["pos"])
+    hole_pos[0] = float(hole_pos[0]) + float(perturbation.hole_xy_offset[0])
+    hole_pos[1] = float(hole_pos[1]) + float(perturbation.hole_xy_offset[1])
+    hole["pos"] = hole_pos
+    hole["rotation"] = float(hole.get("rotation", 0.0)) + float(perturbation.hole_yaw_offset)
+    output_name = f"{Path(config_path).stem}_eval.xml"
+    return render_config_to_file(randomized, ROOT / "models" / "scenes" / output_name), randomized
+
+
 def clip_torque(model: mujoco.MjModel, arm_ids, torque: np.ndarray) -> tuple[np.ndarray, bool]:
     clipped = np.asarray(torque, dtype=float).copy()
     saturated = False
@@ -166,9 +231,9 @@ def run_fixed_stiffness_episode(
     gains: TaskSpaceImpedanceGains | None = None,
     profile: str | None = None,
     step_callback: StepCallback | None = None,
+    perturbation: RolloutPerturbation | None = None,
 ) -> EpisodeSummary:
-    scene_path = render_config_file(config.config_path)
-    scene_config = load_scene_config(config.config_path)
+    scene_path, scene_config = scene_for_rollout(config.config_path, perturbation)
     model = load_model(scene_path)
     data = mujoco.MjData(model)
     reset_from_config(model, data, scene_config)
@@ -211,6 +276,12 @@ def run_fixed_stiffness_episode(
             hole_center=hole_center,
             xy_offset=xy,
             config=config,
+        )
+        target_position = target_position_with_teleop_noise(
+            target_position,
+            step=step,
+            config=config,
+            perturbation=perturbation,
         )
         command = task_space_impedance_torque(
             model,
@@ -293,4 +364,5 @@ def run_fixed_stiffness_episode(
         torque_saturation_count=torque_saturation_count,
         depth_progress_after_contact=final_depth - depth_at_contact if contact_detected else 0.0,
         completion_like=completion_like,
+        perturbation=perturbation.to_dict() if perturbation is not None else None,
     )

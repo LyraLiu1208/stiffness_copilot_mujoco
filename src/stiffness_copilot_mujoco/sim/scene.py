@@ -235,8 +235,9 @@ def wall_geoms(hole: dict[str, object]) -> str:
     segments = int(hole["segments"])
     radius = float(hole["wall_center_radius"])
     tangent_half_length = float(hole["wall_tangent_half_length"])
+    rotation = float(hole.get("rotation", 0.0))
     for idx in range(segments):
-        theta = 2.0 * math.pi * idx / segments
+        theta = rotation + 2.0 * math.pi * idx / segments
         x = radius * math.cos(theta)
         y = radius * math.sin(theta)
         tangent_angle = theta + math.pi / 2.0
@@ -329,17 +330,27 @@ def _convert_arm_actuators_to_torque(xml: str) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
-def render_panda_with_attached_peg(peg: dict[str, object], *, actuator_mode: str = "position") -> Path:
+def _safe_model_stem(value: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in value)
+
+
+def render_panda_with_attached_peg(
+    peg: dict[str, object],
+    *,
+    actuator_mode: str = "position",
+    model_name: str = "panda_with_peg",
+) -> Path:
     panda_xml = PANDA_XML.read_text(encoding="utf-8")
     panda_xml = panda_xml.replace('meshdir="assets"', 'meshdir="../../third_party/mujoco_menagerie/franka_emika_panda/assets"', 1)
     insertion_marker = '                      <body name="left_finger" pos="0 0 0.0584">'
     if insertion_marker not in panda_xml:
         raise RuntimeError("Could not find Panda hand insertion point in Menagerie panda.xml.")
     patched = panda_xml.replace(insertion_marker, f"{hand_peg_body_xml(peg)}\n{insertion_marker}", 1)
+    stem = _safe_model_stem(model_name)
     if actuator_mode == "position":
-        output_path = GENERATED_PANDA_WITH_PEG
+        output_path = GENERATED_DIR / f"{stem}.xml"
     elif actuator_mode == "torque":
-        output_path = GENERATED_PANDA_WITH_PEG_TORQUE
+        output_path = GENERATED_DIR / f"{stem}_torque.xml"
         patched = _convert_arm_actuators_to_torque(patched)
     else:
         raise ValueError(f"Unsupported scene.actuator_mode {actuator_mode!r}. Use 'position' or 'torque'.")
@@ -365,7 +376,11 @@ def render(config: dict[str, object]) -> str:
     peg_attachment = str(peg.get("attachment", "free"))
     robot_include = "panda.xml"
     if peg_attachment == "hand":
-        robot_path = render_panda_with_attached_peg(peg, actuator_mode=actuator_mode)
+        robot_path = render_panda_with_attached_peg(
+            peg,
+            actuator_mode=actuator_mode,
+            model_name=f"panda_with_peg_{scene['name']}",
+        )
         robot_include = f"../generated/{robot_path.name}"
 
     return f"""<mujoco model="{scene["name"]}">

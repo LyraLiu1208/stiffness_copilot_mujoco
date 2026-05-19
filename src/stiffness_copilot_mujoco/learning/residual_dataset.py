@@ -14,6 +14,8 @@ from stiffness_copilot_mujoco.franka_viewer import load_model
 from stiffness_copilot_mujoco.learning.dataset_collection import _action_row, _clip_torque, _state_row
 from stiffness_copilot_mujoco.learning.residual_stiffness import BaseStiffnessSpec
 from stiffness_copilot_mujoco.learning.stiffness_labels import StiffnessLabelConfig, build_stiffness_labels_with_diagnostics
+from stiffness_copilot_mujoco.learning.supervised_policy import scale_normalized_stiffness
+from stiffness_copilot_mujoco.learning.stiffness_labels import matrix_to_cholesky_params
 from stiffness_copilot_mujoco.learning.task_state import peg_hole_task_state
 from stiffness_copilot_mujoco.metrics.task_metrics import geometry_from_config, hole_center_position, load_scene_config
 from stiffness_copilot_mujoco.panda_control import arm_qpos, panda_arm_ids, set_arm_torque_ctrl
@@ -133,6 +135,8 @@ def collect_residual_dataset(
     friction_scale_min: float = 0.75,
     friction_scale_max: float = 1.25,
     label_neighbors: int = 32,
+    label_k_min: float = 180.0,
+    label_k_max: float = 360.0,
 ) -> Path:
     if episodes <= 0:
         raise ValueError("episodes must be positive.")
@@ -287,7 +291,18 @@ def collect_residual_dataset(
         contact_force_world,
         config=StiffnessLabelConfig(neighbors=label_neighbors),
     )
-    residual_group = np.vstack([base_spec.target_to_group_delta(theta) for theta in stiffness_cholesky_target])
+    physical_stiffness_matrix_target = np.stack(
+        [
+            scale_normalized_stiffness(matrix, k_min=label_k_min, k_max=label_k_max)
+            for matrix in stiffness_matrix_target
+        ],
+        axis=0,
+    )
+    physical_stiffness_cholesky_target = np.stack(
+        [matrix_to_cholesky_params(matrix) for matrix in physical_stiffness_matrix_target],
+        axis=0,
+    )
+    residual_group = np.vstack([base_spec.target_to_group_delta(theta) for theta in physical_stiffness_cholesky_target])
     residual_theta = np.vstack([base_spec.expand_group_delta(delta, clip=True) for delta in residual_group])
     arrays = {
         "state": np.vstack(state_rows),
@@ -297,6 +312,8 @@ def collect_residual_dataset(
         "contact_force_world": contact_force_world,
         "stiffness_matrix_target": stiffness_matrix_target,
         "stiffness_cholesky_target": stiffness_cholesky_target,
+        "physical_stiffness_matrix_target": physical_stiffness_matrix_target,
+        "physical_stiffness_cholesky_target": physical_stiffness_cholesky_target,
         "residual_group_target": residual_group,
         "residual_theta_target": residual_theta,
         "theta_base": base_spec.theta_base,
@@ -318,6 +335,8 @@ def collect_residual_dataset(
         "gain_config": str(gain_config),
         "base_stiffness_spec": base_spec.to_metadata(),
         "target": "residual_cholesky_group_delta",
+        "label_k_min": label_k_min,
+        "label_k_max": label_k_max,
         "task_state_dim": int(task_state.shape[1]),
         "residual_dim": int(residual_group.shape[1]),
         "randomization_fields": ["hole_x", "hole_y", "hole_yaw", "clearance_delta", "friction_scale"],
