@@ -3,8 +3,8 @@ default_profile: nominal
 profiles:
   soft:
     description: Lower fixed gains for compliant contact validation.
-    position_stiffness: [50.0, 50.0, 50.0]
-    orientation_stiffness: [25.0, 25.0, 25.0]
+    position_stiffness: [150.0, 150.0, 150.0]
+    orientation_stiffness: [75.0, 75.0, 75.0]
     nullspace_stiffness: [40.0, 40.0, 30.0, 30.0, 25.0, 15.0, 15.0]
     damping_ratio: 1.0
     position_twist_gain: 0.95
@@ -17,6 +17,17 @@ profiles:
     position_stiffness: [100.0, 100.0, 100.0]
     orientation_stiffness: [50.0, 50.0, 50.0]
     nullspace_stiffness: [75.0, 75.0, 50.0, 50.0, 40.0, 25.0, 25.0]
+    damping_ratio: 1.0
+    position_twist_gain: 0.95
+    orientation_twist_gain: 0.95
+    integration_dt: 1.0
+    task_inertia_pinv_rcond: 0.01
+
+  mid_high:
+    description: Residual BC base controller; intentionally mid-high translational stiffness.
+    position_stiffness: [300.0, 300.0, 220.0]
+    orientation_stiffness: [100.0, 100.0, 100.0]
+    nullspace_stiffness: [90.0, 90.0, 65.0, 65.0, 55.0, 35.0, 35.0]
     damping_ratio: 1.0
     position_twist_gain: 0.95
     orientation_twist_gain: 0.95

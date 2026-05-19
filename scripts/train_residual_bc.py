@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from stiffness_copilot_mujoco.learning.residual_training import DEFAULT_OUTPUT_ROOT, train_residual_bc  # noqa: E402
+from stiffness_copilot_mujoco.scenes import scene_names  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Train residual BC stiffness policy.")
+    parser.add_argument("dataset", type=Path)
+    parser.add_argument("--scene", choices=scene_names(), default=None, help="Recorded in logs only; dataset metadata remains authoritative.")
+    parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--active-dims", type=str, default=None, help="Active dims are fixed by dataset metadata; kept for command symmetry.")
+    parser.add_argument("--epochs", type=int, default=80)
+    parser.add_argument("--hidden-dim", type=int, default=64)
+    parser.add_argument("--lr", type=float, default=0.01)
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args(argv)
+    output = args.output or DEFAULT_OUTPUT_ROOT / f"residual_bc_{datetime.now().strftime('%Y%m%d_%H%M%S')}.npz"
+    train_residual_bc(args.dataset, output, epochs=args.epochs, hidden_dim=args.hidden_dim, lr=args.lr, seed=args.seed)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
