@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -246,8 +247,16 @@ def scene_for_rollout(config_path: Path, perturbation: RolloutPerturbation | Non
     contact = randomized.setdefault("contact", {})
     friction = np.asarray(contact.get("friction", [0.9, 0.02, 0.002]), dtype=float)
     contact["friction"] = (friction * float(perturbation.friction_scale)).tolist()
-    output_name = f"{Path(config_path).stem}_eval.xml"
+    output_name = f"runtime_{Path(config_path).stem}_{os.getpid()}.xml"
     return render_config_to_file(randomized, ROOT / "models" / "scenes" / output_name), randomized
+
+
+def cleanup_runtime_scene(scene_path: Path) -> None:
+    if scene_path.name.startswith("runtime_"):
+        try:
+            scene_path.unlink()
+        except OSError:
+            pass
 
 
 def clip_torque(model: mujoco.MjModel, arm_ids, torque: np.ndarray) -> tuple[np.ndarray, bool]:
@@ -275,6 +284,7 @@ def run_fixed_stiffness_episode(
 ) -> EpisodeSummary:
     scene_path, scene_config = scene_for_rollout(config.config_path, perturbation)
     model = load_model(scene_path)
+    cleanup_runtime_scene(scene_path)
     data = mujoco.MjData(model)
     reset_from_config(model, data, scene_config)
 

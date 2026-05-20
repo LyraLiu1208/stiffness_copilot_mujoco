@@ -33,6 +33,7 @@ from stiffness_copilot_mujoco.rollouts.fixed_impedance import (
     EpisodeSummary,
     RolloutConfig,
     RolloutPerturbation,
+    cleanup_runtime_scene,
     clip_torque,
     phase_for_step,
     scene_for_rollout,
@@ -104,6 +105,7 @@ def run_learned_stiffness_episode(
 ) -> LearnedEpisodeSummary:
     scene_path, scene_config = scene_for_rollout(config.config_path, perturbation)
     model = load_model(scene_path)
+    cleanup_runtime_scene(scene_path)
     data = mujoco.MjData(model)
     reset_from_config(model, data, scene_config)
 
