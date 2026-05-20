@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--active-dims", type=str, default=None)
     parser.add_argument("--residual-bound", type=float, default=None)
     parser.add_argument("--label-neighbors", type=int, default=32)
+    parser.add_argument("--knn-block-size", type=int, default=1024)
     parser.add_argument("--label-k-min", type=float, default=180.0)
     parser.add_argument("--label-k-max", type=float, default=360.0)
     args = parser.parse_args(argv)
@@ -41,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         active_dims=args.active_dims,
         residual_bound=args.residual_bound,
         label_neighbors=args.label_neighbors,
+        knn_block_size=args.knn_block_size,
         label_k_min=args.label_k_min,
         label_k_max=args.label_k_max,
     )

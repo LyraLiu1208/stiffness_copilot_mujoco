@@ -96,6 +96,7 @@ def collect_residual_dataset(
     insert_depth: float = 0.03,
     command_xy_radius: float = 0.0015,
     label_neighbors: int = 32,
+    knn_block_size: int = 1024,
     label_k_min: float = 180.0,
     label_k_max: float = 360.0,
 ) -> Path:
@@ -237,7 +238,7 @@ def collect_residual_dataset(
     stiffness_matrix_target, stiffness_cholesky_target, diagnostics = build_stiffness_labels_with_diagnostics(
         task_state,
         contact_force_world,
-        config=StiffnessLabelConfig(neighbors=label_neighbors),
+        config=StiffnessLabelConfig(neighbors=label_neighbors, knn_block_size=knn_block_size),
     )
     physical_stiffness_matrix_target = np.stack(
         [
@@ -301,6 +302,7 @@ def collect_residual_dataset(
             "teleop_noise_cycles",
         ],
         "label_neighbors": label_neighbors,
+        "knn_block_size": knn_block_size,
     }
     output = output_path or DEFAULT_OUTPUT_ROOT / f"{scene}_{difficulty}_{episodes}ep_seed{seed}_residual_bc.npz"
     output.parent.mkdir(parents=True, exist_ok=True)

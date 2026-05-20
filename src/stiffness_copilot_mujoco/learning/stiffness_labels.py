@@ -8,6 +8,7 @@ import numpy as np
 @dataclass(frozen=True)
 class StiffnessLabelConfig:
     neighbors: int = 32
+    knn_block_size: int = 1024
     polar_bins: int = 4
     azimuth_bins: int = 8
     force_percentile: float = 95.0
@@ -82,16 +83,25 @@ def normalize_task_states(task_states: np.ndarray) -> tuple[np.ndarray, np.ndarr
     return (states - mean) / std, mean, std
 
 
-def nearest_neighbor_indices(normalized_states: np.ndarray, *, neighbors: int) -> np.ndarray:
+def nearest_neighbor_indices(normalized_states: np.ndarray, *, neighbors: int, block_size: int = 1024) -> np.ndarray:
     states = np.asarray(normalized_states, dtype=float)
     if states.ndim != 2:
         raise ValueError(f"normalized_states must have shape [N, S], got {states.shape}.")
     if neighbors <= 0:
         raise ValueError("neighbors must be positive.")
+    if block_size <= 0:
+        raise ValueError("block_size must be positive.")
     k = min(neighbors, states.shape[0])
-    diff = states[:, None, :] - states[None, :, :]
-    distances = np.einsum("nms,nms->nm", diff, diff)
-    return np.argpartition(distances, kth=k - 1, axis=1)[:, :k]
+    result = np.empty((states.shape[0], k), dtype=np.int64)
+    state_norms = np.einsum("ns,ns->n", states, states)
+    for start in range(0, states.shape[0], block_size):
+        stop = min(start + block_size, states.shape[0])
+        block = states[start:stop]
+        block_norms = np.einsum("bs,bs->b", block, block)
+        distances = block_norms[:, None] + state_norms[None, :] - 2.0 * (block @ states.T)
+        distances = np.maximum(distances, 0.0)
+        result[start:stop] = np.argpartition(distances, kth=k - 1, axis=1)[:, :k]
+    return result
 
 
 def _force_sector_ids(forces: np.ndarray, *, polar_bins: int, azimuth_bins: int) -> np.ndarray:
@@ -205,7 +215,7 @@ def build_stiffness_labels_with_diagnostics(
     config: StiffnessLabelConfig = StiffnessLabelConfig(),
 ) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
     states_norm, _, _ = normalize_task_states(task_states)
-    neighbor_ids = nearest_neighbor_indices(states_norm, neighbors=config.neighbors)
+    neighbor_ids = nearest_neighbor_indices(states_norm, neighbors=config.neighbors, block_size=config.knn_block_size)
 
     raw_robot_matrices = []
     environment_eigvals = []
