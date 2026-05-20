@@ -13,11 +13,87 @@ from stiffness_copilot_mujoco.sim.scene import ROOT
 DEFAULT_OUTPUT_ROOT = ROOT / "artifacts" / "models" / "residual_bc"
 
 
+def _load_metadata(path: Path) -> dict:
+    with np.load(path, allow_pickle=False) as data:
+        return json.loads(str(data["metadata"]))
+
+
 def _standardize(train: np.ndarray, value: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     mean = train.mean(axis=0)
     std = train.std(axis=0)
     std[std < 1e-8] = 1.0
     return (value - mean) / std, mean, std
+
+
+def _sample_weights(
+    *,
+    contact_state: np.ndarray,
+    contact_force_world: np.ndarray,
+    action: np.ndarray,
+    train_idx: np.ndarray,
+    value_idx: np.ndarray,
+    contact_weight: float,
+    force_weight: float,
+    insert_weight: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    contact = np.asarray(contact_state[:, 0] > 0.5, dtype=bool)
+    force_norm = np.linalg.norm(contact_force_world, axis=1)
+    force_scale = float(np.percentile(force_norm[train_idx], 95.0))
+    if force_scale < 1e-9:
+        force_scale = 1.0
+    normalized_force = np.clip(force_norm / force_scale, 0.0, 1.0)
+    phase_id = np.rint(action[:, -1]).astype(np.int32)
+    insert_phase = (phase_id == 2) | (phase_id == 3)
+    weights = (
+        1.0
+        + float(contact_weight) * contact.astype(float)
+        + float(force_weight) * normalized_force
+        + float(insert_weight) * insert_phase.astype(float)
+    )
+    if not np.all(np.isfinite(weights)) or np.any(weights <= 0.0):
+        raise ValueError("sample weights must be finite and positive.")
+    return weights[value_idx].astype(np.float64), contact[value_idx]
+
+
+def _loss_and_grad(
+    pred: np.ndarray,
+    target: np.ndarray,
+    *,
+    sample_weight: np.ndarray,
+    loss: str,
+    huber_delta: float,
+    y_mean: np.ndarray,
+    y_std: np.ndarray,
+    free_mask: np.ndarray,
+    free_delta_penalty: float,
+) -> tuple[float, np.ndarray]:
+    diff = pred - target
+    if loss == "mse":
+        element_loss = diff**2
+        element_grad = 2.0 * diff
+    elif loss == "huber":
+        if huber_delta <= 0.0:
+            raise ValueError("huber_delta must be positive.")
+        abs_diff = np.abs(diff)
+        quadratic = abs_diff <= huber_delta
+        element_loss = np.where(quadratic, 0.5 * diff**2, huber_delta * (abs_diff - 0.5 * huber_delta))
+        element_grad = np.where(quadratic, diff, huber_delta * np.sign(diff))
+    else:
+        raise ValueError(f"Unsupported loss {loss!r}.")
+
+    denom = float(np.sum(sample_weight) * pred.shape[1])
+    objective = float(np.sum(sample_weight[:, None] * element_loss) / denom)
+    grad = sample_weight[:, None] * element_grad / denom
+
+    if free_delta_penalty > 0.0 and np.any(free_mask):
+        pred_raw = pred * y_std + y_mean
+        free_pred = pred_raw[free_mask]
+        penalty_denom = float(free_pred.size)
+        objective += float(free_delta_penalty) * float(np.sum(free_pred**2) / penalty_denom)
+        grad_penalty_raw = np.zeros_like(pred_raw)
+        grad_penalty_raw[free_mask] = 2.0 * float(free_delta_penalty) * pred_raw[free_mask] / penalty_denom
+        grad += grad_penalty_raw * y_std
+    return objective, grad
 
 
 def train_residual_bc(
@@ -28,6 +104,12 @@ def train_residual_bc(
     hidden_dim: int = 64,
     lr: float = 0.01,
     seed: int = 0,
+    loss: str = "mse",
+    huber_delta: float = 1.0,
+    contact_weight: float = 0.0,
+    force_weight: float = 0.0,
+    insert_weight: float = 0.0,
+    free_delta_penalty: float = 0.0,
 ) -> dict:
     metadata = validate_residual_dataset(dataset)
     rng = np.random.default_rng(seed)
@@ -35,6 +117,9 @@ def train_residual_bc(
         x = data["task_state"].astype(np.float64)
         y = data["residual_group_target"].astype(np.float64)
         episode_id = data["episode_id"].astype(np.int64)
+        contact_state = data["contact_state"].astype(np.float64)
+        contact_force_world = data["contact_force_world"].astype(np.float64)
+        action = data["action"].astype(np.float64)
 
     episodes = rng.permutation(np.unique(episode_id))
     split = max(1, int(0.8 * len(episodes)))
@@ -44,6 +129,26 @@ def train_residual_bc(
     val_idx = np.flatnonzero(np.isin(episode_id, val_episodes))
     x_train_raw, y_train_raw = x[train_idx], y[train_idx]
     x_val_raw, y_val_raw = x[val_idx], y[val_idx]
+    train_weight, train_contact = _sample_weights(
+        contact_state=contact_state,
+        contact_force_world=contact_force_world,
+        action=action,
+        train_idx=train_idx,
+        value_idx=train_idx,
+        contact_weight=contact_weight,
+        force_weight=force_weight,
+        insert_weight=insert_weight,
+    )
+    val_weight, val_contact = _sample_weights(
+        contact_state=contact_state,
+        contact_force_world=contact_force_world,
+        action=action,
+        train_idx=train_idx,
+        value_idx=val_idx,
+        contact_weight=contact_weight,
+        force_weight=force_weight,
+        insert_weight=insert_weight,
+    )
 
     x_train, x_mean, x_std = _standardize(x_train_raw, x_train_raw)
     x_val = (x_val_raw - x_mean) / x_std
@@ -68,9 +173,17 @@ def train_residual_bc(
     history = []
     for epoch in range(1, epochs + 1):
         hidden, pred = forward(x_train)
-        diff = pred - y_train
-        train_loss = float(np.mean(diff**2))
-        grad_pred = 2.0 * diff / diff.size
+        train_loss, grad_pred = _loss_and_grad(
+            pred,
+            y_train,
+            sample_weight=train_weight,
+            loss=loss,
+            huber_delta=huber_delta,
+            y_mean=y_mean,
+            y_std=y_std,
+            free_mask=~train_contact,
+            free_delta_penalty=free_delta_penalty,
+        )
         grad_w2 = hidden.T @ grad_pred
         grad_b2 = grad_pred.sum(axis=0)
         grad_hidden = grad_pred @ w2.T
@@ -84,7 +197,17 @@ def train_residual_bc(
             vhat = velocities[name] / (1.0 - beta2**epoch)
             params[name][:] -= lr * mhat / (np.sqrt(vhat) + eps)
         _, val_pred = forward(x_val)
-        val_loss = float(np.mean((val_pred - y_val) ** 2))
+        val_loss, _ = _loss_and_grad(
+            val_pred,
+            y_val,
+            sample_weight=val_weight,
+            loss=loss,
+            huber_delta=huber_delta,
+            y_mean=y_mean,
+            y_std=y_std,
+            free_mask=~val_contact,
+            free_delta_penalty=free_delta_penalty,
+        )
         history.append((epoch, train_loss, val_loss))
         if epoch == 1 or epoch == epochs or epoch % max(1, epochs // 5) == 0:
             print(f"epoch={epoch} train_loss={train_loss:.6f} val_loss={val_loss:.6f}")
@@ -102,6 +225,12 @@ def train_residual_bc(
         "hidden_dim": hidden_dim,
         "lr": lr,
         "seed": seed,
+        "loss": loss,
+        "huber_delta": huber_delta,
+        "contact_weight": contact_weight,
+        "force_weight": force_weight,
+        "insert_weight": insert_weight,
+        "free_delta_penalty": free_delta_penalty,
     }
     save_residual_policy(
         output,
@@ -128,6 +257,11 @@ def train_residual_bc(
         "initial_train_loss": history[0][1],
         "final_train_loss": history[-1][1],
         "final_val_loss": history[-1][2],
+        "loss": loss,
+        "contact_weight": contact_weight,
+        "force_weight": force_weight,
+        "insert_weight": insert_weight,
+        "free_delta_penalty": free_delta_penalty,
     }
     print(json.dumps(result, indent=2, sort_keys=True))
     if not np.isfinite(history[-1][1]) or history[-1][1] > history[0][1]:

@@ -16,16 +16,18 @@ from stiffness_copilot_mujoco.learning.residual_training import DEFAULT_OUTPUT_R
 from stiffness_copilot_mujoco.scenes import scene_names  # noqa: E402
 
 
-def default_output_for_dataset(dataset: Path) -> Path:
+def default_output_for_dataset(dataset: Path, *, run_name_suffix: str | None = None) -> Path:
     try:
         with np.load(dataset, allow_pickle=False) as data:
             metadata = json.loads(str(data["metadata"]))
         scene = metadata.get("scene", "unknown")
         difficulty = metadata.get("difficulty", "unknown")
         episodes = metadata.get("num_episodes", "unknown")
-        return DEFAULT_OUTPUT_ROOT / f"{scene}_{difficulty}_{episodes}ep_policy.npz"
+        suffix = f"_{run_name_suffix}" if run_name_suffix else ""
+        return DEFAULT_OUTPUT_ROOT / f"{scene}_{difficulty}_{episodes}ep{suffix}_policy.npz"
     except Exception:
-        return DEFAULT_OUTPUT_ROOT / f"residual_bc_{datetime.now().strftime('%Y%m%d_%H%M%S')}.npz"
+        suffix = f"_{run_name_suffix}" if run_name_suffix else ""
+        return DEFAULT_OUTPUT_ROOT / f"residual_bc_{datetime.now().strftime('%Y%m%d_%H%M%S')}{suffix}.npz"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,9 +40,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hidden-dim", type=int, default=64)
     parser.add_argument("--lr", type=float, default=0.01)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--loss", choices=("mse", "huber"), default="mse")
+    parser.add_argument("--huber-delta", type=float, default=1.0)
+    parser.add_argument("--contact-weight", type=float, default=0.0)
+    parser.add_argument("--force-weight", type=float, default=0.0)
+    parser.add_argument("--insert-weight", type=float, default=0.0)
+    parser.add_argument("--free-delta-penalty", type=float, default=0.0)
+    parser.add_argument("--run-name-suffix", type=str, default=None)
     args = parser.parse_args(argv)
-    output = args.output or default_output_for_dataset(args.dataset)
-    train_residual_bc(args.dataset, output, epochs=args.epochs, hidden_dim=args.hidden_dim, lr=args.lr, seed=args.seed)
+    output = args.output or default_output_for_dataset(args.dataset, run_name_suffix=args.run_name_suffix)
+    train_residual_bc(
+        args.dataset,
+        output,
+        epochs=args.epochs,
+        hidden_dim=args.hidden_dim,
+        lr=args.lr,
+        seed=args.seed,
+        loss=args.loss,
+        huber_delta=args.huber_delta,
+        contact_weight=args.contact_weight,
+        force_weight=args.force_weight,
+        insert_weight=args.insert_weight,
+        free_delta_penalty=args.free_delta_penalty,
+    )
     return 0
 
 
