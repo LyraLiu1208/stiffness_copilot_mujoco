@@ -75,6 +75,74 @@ def validate_residual_dataset(path: Path) -> dict:
     return metadata
 
 
+def relabel_residual_dataset(
+    input_path: Path,
+    output_path: Path,
+    *,
+    label_k_min: float,
+    label_k_max: float,
+    residual_bound: float | None = None,
+) -> Path:
+    """Reuse rollout samples while changing physical label scale or residual bounds."""
+    validate_residual_dataset(input_path)
+    with np.load(input_path, allow_pickle=False) as data:
+        arrays = {key: data[key] for key in data.files if key != "metadata"}
+        metadata = json.loads(str(data["metadata"]))
+
+    base_spec = BaseStiffnessSpec.from_metadata(metadata["base_stiffness_spec"])
+    if residual_bound is not None:
+        if residual_bound <= 0.0:
+            raise ValueError("residual_bound must be positive.")
+        base_spec = BaseStiffnessSpec(
+            base_matrix=base_spec.base_matrix,
+            theta_base=base_spec.theta_base,
+            active_groups=base_spec.active_groups,
+            active_group_names=base_spec.active_group_names,
+            residual_bounds=np.full(len(base_spec.active_groups), float(residual_bound), dtype=float),
+        )
+
+    normalized_target = np.asarray(arrays["stiffness_matrix_target"], dtype=float)
+    physical_matrix_target = np.stack(
+        [scale_normalized_stiffness(matrix, k_min=label_k_min, k_max=label_k_max) for matrix in normalized_target],
+        axis=0,
+    )
+    physical_cholesky_target = np.stack(
+        [matrix_to_cholesky_params(matrix) for matrix in physical_matrix_target],
+        axis=0,
+    )
+    residual_group = np.vstack([base_spec.target_to_group_delta(theta) for theta in physical_cholesky_target])
+    residual_theta = np.vstack([base_spec.expand_group_delta(delta, clip=True) for delta in residual_group])
+
+    arrays["physical_stiffness_matrix_target"] = physical_matrix_target
+    arrays["physical_stiffness_cholesky_target"] = physical_cholesky_target
+    arrays["residual_group_target"] = residual_group
+    arrays["residual_theta_target"] = residual_theta
+    arrays["theta_base"] = base_spec.theta_base
+    arrays["base_stiffness_matrix"] = base_spec.base_matrix
+
+    updated_metadata = dict(metadata)
+    updated_metadata.update(
+        {
+            "schema_version": "residual_bc_v1",
+            "base_stiffness_spec": base_spec.to_metadata(),
+            "label_k_min": float(label_k_min),
+            "label_k_max": float(label_k_max),
+            "residual_dim": int(residual_group.shape[1]),
+            "relabel_version": "residual_bc_relabel_v1",
+            "relabel_source_dataset": str(input_path),
+            "relabel_source_label_k_min": metadata.get("label_k_min"),
+            "relabel_source_label_k_max": metadata.get("label_k_max"),
+        }
+    )
+    if residual_bound is not None:
+        updated_metadata["relabel_residual_bound"] = float(residual_bound)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(output_path, **arrays, metadata=json.dumps(updated_metadata, sort_keys=True))
+    validate_residual_dataset(output_path)
+    return output_path
+
+
 def collect_residual_dataset(
     *,
     scene: str,
@@ -311,4 +379,4 @@ def collect_residual_dataset(
     return output
 
 
-__all__ = ["DEFAULT_OUTPUT_ROOT", "collect_residual_dataset", "validate_residual_dataset"]
+__all__ = ["DEFAULT_OUTPUT_ROOT", "collect_residual_dataset", "relabel_residual_dataset", "validate_residual_dataset"]
