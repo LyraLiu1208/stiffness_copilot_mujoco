@@ -9,12 +9,14 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from stiffness_copilot_mujoco.evaluation.residual_bc import evaluate_residual_bc  # noqa: E402
+from stiffness_copilot_mujoco.robustness import difficulty_names  # noqa: E402
 from stiffness_copilot_mujoco.scenes import scene_names  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluate residual BC policy against base controller.")
     parser.add_argument("--scene", choices=scene_names(), required=True)
+    parser.add_argument("--difficulty", choices=difficulty_names(), default="easy")
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--episodes", type=int, default=20)
     parser.add_argument("--seed", type=int, default=0)
@@ -30,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
         policy_path=args.policy,
         episodes=args.episodes,
         seed=args.seed,
+        difficulty=args.difficulty,
         gain_config=args.gain_config,
         base_profile=args.base_profile,
         run_id=args.run_id,

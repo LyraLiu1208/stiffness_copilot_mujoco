@@ -1,0 +1,63 @@
+<mujoco model="residual_bc_star">
+  <include file="../generated/panda_with_peg_residual_bc_star_torque.xml"/>
+
+  <statistic center="0.45 0 0.45" extent="1.1"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+    <rgba haze="0.15 0.18 0.22 1"/>
+    <global azimuth="135" elevation="-25"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.30 0.42 0.55" rgb2="0.03 0.04 0.05" width="512" height="3072"/>
+    <texture type="2d" name="table_grid" builtin="checker" mark="edge" rgb1="0.28 0.30 0.31" rgb2="0.20 0.22 0.23"
+      markrgb="0.72 0.72 0.72" width="300" height="300"/>
+    <material name="table_mat" texture="table_grid" texuniform="true" texrepeat="4 4" reflectance="0.12"/>
+    <material name="peg_mat" rgba="0.92 0.42 0.24 1"/>
+    <material name="hole_mat" rgba="0.24 0.28 0.32 1"/>
+    <mesh name="peg_mesh" vertex="0 0 -0.07 1.59204e-18 0.026 -0.07 -0.00764121 0.0105172 -0.07 -0.0247275 0.00803444 -0.07 -0.0123637 -0.00401722 -0.07 -0.0152824 -0.0210344 -0.07 -2.38806e-18 -0.013 -0.07 0.0152824 -0.0210344 -0.07 0.0123637 -0.00401722 -0.07 0.0247275 0.00803444 -0.07 0.00764121 0.0105172 -0.07 0 0 0.07 1.59204e-18 0.026 0.07 -0.00764121 0.0105172 0.07 -0.0247275 0.00803444 0.07 -0.0123637 -0.00401722 0.07 -0.0152824 -0.0210344 0.07 -2.38806e-18 -0.013 0.07 0.0152824 -0.0210344 0.07 0.0123637 -0.00401722 0.07 0.0247275 0.00803444 0.07 0.00764121 0.0105172 0.07" face="0 2 1 0 3 2 0 4 3 0 5 4 0 6 5 0 7 6 0 8 7 0 9 8 0 10 9 0 1 10 11 12 13 11 13 14 11 14 15 11 15 16 11 16 17 11 17 18 11 18 19 11 19 20 11 20 21 11 21 12 1 2 13 1 13 12 2 3 14 2 14 13 3 4 15 3 15 14 4 5 16 4 16 15 5 6 17 5 17 16 6 7 18 6 18 17 7 8 19 7 19 18 8 9 20 8 20 19 9 10 21 9 21 20 10 1 12 10 12 21"/>
+    <mesh name="peg_collision_00" vertex="0 0 -0.07 1.59204e-18 0.026 -0.07 -0.00764121 0.0105172 -0.07 0 0 0.07 1.59204e-18 0.026 0.07 -0.00764121 0.0105172 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_01" vertex="0 0 -0.07 -0.00764121 0.0105172 -0.07 -0.0247275 0.00803444 -0.07 0 0 0.07 -0.00764121 0.0105172 0.07 -0.0247275 0.00803444 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_02" vertex="0 0 -0.07 -0.0247275 0.00803444 -0.07 -0.0123637 -0.00401722 -0.07 0 0 0.07 -0.0247275 0.00803444 0.07 -0.0123637 -0.00401722 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_03" vertex="0 0 -0.07 -0.0123637 -0.00401722 -0.07 -0.0152824 -0.0210344 -0.07 0 0 0.07 -0.0123637 -0.00401722 0.07 -0.0152824 -0.0210344 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_04" vertex="0 0 -0.07 -0.0152824 -0.0210344 -0.07 -2.38806e-18 -0.013 -0.07 0 0 0.07 -0.0152824 -0.0210344 0.07 -2.38806e-18 -0.013 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_05" vertex="0 0 -0.07 -2.38806e-18 -0.013 -0.07 0.0152824 -0.0210344 -0.07 0 0 0.07 -2.38806e-18 -0.013 0.07 0.0152824 -0.0210344 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_06" vertex="0 0 -0.07 0.0152824 -0.0210344 -0.07 0.0123637 -0.00401722 -0.07 0 0 0.07 0.0152824 -0.0210344 0.07 0.0123637 -0.00401722 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_07" vertex="0 0 -0.07 0.0123637 -0.00401722 -0.07 0.0247275 0.00803444 -0.07 0 0 0.07 0.0123637 -0.00401722 0.07 0.0247275 0.00803444 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_08" vertex="0 0 -0.07 0.0247275 0.00803444 -0.07 0.00764121 0.0105172 -0.07 0 0 0.07 0.0247275 0.00803444 0.07 0.00764121 0.0105172 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+    <mesh name="peg_collision_09" vertex="0 0 -0.07 0.00764121 0.0105172 -0.07 1.59204e-18 0.026 -0.07 0 0 0.07 0.00764121 0.0105172 0.07 1.59204e-18 0.026 0.07" face="0 2 1 3 4 5 0 1 4 0 4 3 1 2 5 1 5 4 2 0 3 2 3 5"/>
+  </asset>
+
+  <default>
+    <default class="task_collision">
+      <geom condim="4" friction="0.9 0.02 0.002" solref="0.004 1" solimp="0.95 0.99 0.001"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light name="task_key" pos="0.2 -0.7 1.8" dir="0.2 0.4 -1" directional="true"/>
+    <geom name="floor" type="plane" size="1.5 1.5 0.05" material="table_mat"/>
+
+    <body name="table" pos="0.52 0 0.18">
+      <geom name="table_top" type="box" size="0.38 0.32 0.03" material="table_mat" class="task_collision"/>
+    </body>
+
+    <body name="hole_fixture" pos="0.519803 -0.000272271 0.235">
+      <site name="hole_center" pos="0 0 0.03" size="0.008" rgba="0.18 0.62 0.72 1"/>
+      <geom name="hole_wall_00" type="box" pos="0.02460 0.00584 0.01500" quat="0.301122 0 0 0.953586" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_01" type="box" pos="0.01323 0.02155 0.01500" quat="0.595865 0 0 0.803085" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_02" type="box" pos="0.00205 0.02520 0.01500" quat="0.316891 0 0 -0.948462" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_03" type="box" pos="-0.01641 0.01924 0.01500" quat="0.010023 0 0 0.999950" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_04" type="box" pos="-0.02333 0.00974 0.01500" quat="0.813862 0 0 -0.581058" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_05" type="box" pos="-0.02337 -0.00966 0.01500" quat="0.579647 0 0 -0.814868" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_06" type="box" pos="-0.01647 -0.01918 0.01500" quat="0.999966 0 0 0.008290" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_07" type="box" pos="0.00196 -0.02521 0.01500" quat="0.947911 0 0 -0.318534" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_08" type="box" pos="0.01315 -0.02159 0.01500" quat="0.804117 0 0 0.594472" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_09" type="box" pos="0.02458 -0.00592 0.01500" quat="0.954106 0 0 0.299469" size="0.0102603 0.003 0.03" material="hole_mat" class="task_collision"/>
+    </body>
+
+
+  </worldbody>
+
+</mujoco>

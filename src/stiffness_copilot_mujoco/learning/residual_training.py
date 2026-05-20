@@ -94,6 +94,7 @@ def train_residual_bc(
         "schema_version": "residual_bc_policy_v1",
         "dataset": str(dataset),
         "scene": metadata["scene"],
+        "difficulty": metadata.get("difficulty", "unknown"),
         "base_profile": metadata["base_profile"],
         "input_dim": int(input_dim),
         "target_dim": int(output_dim),

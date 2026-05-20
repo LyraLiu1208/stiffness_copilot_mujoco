@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -11,6 +14,18 @@ if str(ROOT / "src") not in sys.path:
 
 from stiffness_copilot_mujoco.learning.residual_training import DEFAULT_OUTPUT_ROOT, train_residual_bc  # noqa: E402
 from stiffness_copilot_mujoco.scenes import scene_names  # noqa: E402
+
+
+def default_output_for_dataset(dataset: Path) -> Path:
+    try:
+        with np.load(dataset, allow_pickle=False) as data:
+            metadata = json.loads(str(data["metadata"]))
+        scene = metadata.get("scene", "unknown")
+        difficulty = metadata.get("difficulty", "unknown")
+        episodes = metadata.get("num_episodes", "unknown")
+        return DEFAULT_OUTPUT_ROOT / f"{scene}_{difficulty}_{episodes}ep_policy.npz"
+    except Exception:
+        return DEFAULT_OUTPUT_ROOT / f"residual_bc_{datetime.now().strftime('%Y%m%d_%H%M%S')}.npz"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -24,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lr", type=float, default=0.01)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args(argv)
-    output = args.output or DEFAULT_OUTPUT_ROOT / f"residual_bc_{datetime.now().strftime('%Y%m%d_%H%M%S')}.npz"
+    output = args.output or default_output_for_dataset(args.dataset)
     train_residual_bc(args.dataset, output, epochs=args.epochs, hidden_dim=args.hidden_dim, lr=args.lr, seed=args.seed)
     return 0
 

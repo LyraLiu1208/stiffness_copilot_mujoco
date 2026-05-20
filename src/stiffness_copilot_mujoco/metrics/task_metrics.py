@@ -37,17 +37,18 @@ def load_scene_config(config_path: Path) -> dict[str, Any]:
 def geometry_from_config(config: dict[str, Any]) -> PegHoleGeometry:
     peg = config["peg"]
     hole = config["hole"]
-    peg_radius = float(peg["radius"])
-    wall_center_radius = float(hole["wall_center_radius"])
+    peg_radius = float(peg.get("radius", peg.get("outer_radius")))
+    wall_center_radius = float(hole.get("wall_center_radius", hole.get("inner_radius")))
     wall_radial_half_thickness = float(hole["wall_radial_half_thickness"])
-    hole_inner_radius = wall_center_radius - wall_radial_half_thickness
+    hole_inner_radius = float(hole.get("inner_radius", wall_center_radius - wall_radial_half_thickness))
+    radial_clearance = float(hole.get("completion_lateral_tolerance", hole_inner_radius - peg_radius))
     return PegHoleGeometry(
         peg_attachment=str(peg.get("attachment", "free")),
         peg_radius=peg_radius,
         peg_half_height=float(peg["half_height"]),
         hole_inner_radius=hole_inner_radius,
         hole_wall_half_height=float(hole["wall_half_height"]),
-        radial_clearance=hole_inner_radius - peg_radius,
+        radial_clearance=radial_clearance,
         segments=int(hole["segments"]),
     )
 
@@ -117,12 +118,13 @@ def contact_metrics(model: mujoco.MjModel, data: mujoco.MjData, ids: PegHoleIds)
     peg_normal_force = 0.0
     min_dist: float | None = None
     hole_geoms = set(ids.hole_wall_geoms)
+    peg_geoms = set(ids.peg_geoms)
 
     for contact_idx in range(data.ncon):
         contact = data.contact[contact_idx]
         geom1 = int(contact.geom1)
         geom2 = int(contact.geom2)
-        if ids.peg_geom not in (geom1, geom2):
+        if geom1 not in peg_geoms and geom2 not in peg_geoms:
             continue
 
         peg_contact_count += 1
@@ -141,4 +143,3 @@ def contact_metrics(model: mujoco.MjModel, data: mujoco.MjData, ids: PegHoleIds)
         peg_normal_force=peg_normal_force,
         min_peg_contact_dist=min_dist,
     )
-

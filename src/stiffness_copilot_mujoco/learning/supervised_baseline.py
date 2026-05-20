@@ -16,9 +16,8 @@ def _load_dataset(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]
         arrays = {key: data[key] for key in data.files if key != "metadata"}
         metadata = json.loads(str(data["metadata"]))
     validate_learning_dataset(arrays, metadata)
-    reward = arrays["reward_proxy"][:, None]
-    features = np.concatenate([arrays["state"], arrays["action"], arrays["contact_state"], reward], axis=1)
-    target = arrays["stiffness_target"]
+    features = arrays["task_state"]
+    target = arrays["stiffness_cholesky_target"]
     episode_id = arrays["episode_id"]
     return features.astype(np.float64), target.astype(np.float64), episode_id.astype(np.int64), metadata
 
@@ -136,7 +135,7 @@ def train(dataset: Path, output: Path, *, epochs: int, hidden_dim: int, lr: floa
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train minimal numpy MLP supervised baseline.")
     parser.add_argument("dataset", type=Path)
-    parser.add_argument("--output", type=Path, default=ROOT / "artifacts" / "models" / "supervised_baseline" / "supervised_baseline_v1.npz")
+    parser.add_argument("--output", type=Path, default=ROOT / "artifacts" / "models" / "supervised_baseline" / "supervised_baseline.npz")
     parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--hidden-dim", type=int, default=64)
     parser.add_argument("--lr", type=float, default=0.01)

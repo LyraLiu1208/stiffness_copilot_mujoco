@@ -51,7 +51,7 @@ Lateral offset sweep:
 
 ```bash
 PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/run_fixed_impedance_contact_validation.py \
-  --run-id phase4_offset_sweep_v1 \
+  --run-id phase4_offset_sweep \
   --offset-sweep 0.000 0.004 0.008 0.010 0.012 0.014 0.016
 ```
 
@@ -66,7 +66,7 @@ Fixed-impedance gain sensitivity validation:
 
 ```bash
 /opt/anaconda3/bin/python3 scripts/run_phase4_gain_sweep.py \
-  --run-prefix phase4_gain_sweep_v1 \
+  --run-prefix phase4_gain_sweep \
   --offset-sweep 0.012 0.014 0.016
 ```
 
@@ -79,19 +79,19 @@ bash scripts/check_phase4_contact_validation.sh
 Collect a 100-episode learning dataset:
 
 ```bash
-PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/collect_learning_dataset_v1.py \
-  --output artifacts/learning_datasets/learning_v1_100ep.npz \
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/collect_learning_dataset.py \
+  --output artifacts/datasets/learning/learning_100ep.npz \
   --episodes 100
 ```
 
 Validate and train the minimal supervised baseline:
 
 ```bash
-/opt/anaconda3/bin/python3 scripts/check_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
-/opt/anaconda3/bin/python3 scripts/inspect_learning_dataset_v1.py artifacts/learning_datasets/learning_v1_100ep.npz
+/opt/anaconda3/bin/python3 scripts/check_learning_dataset.py artifacts/datasets/learning/learning_100ep.npz
+/opt/anaconda3/bin/python3 scripts/inspect_learning_dataset.py artifacts/datasets/learning/learning_100ep.npz
 /opt/anaconda3/bin/python3 scripts/train_supervised_baseline.py \
-  artifacts/learning_datasets/learning_v1_100ep.npz \
-  --output artifacts/models/supervised_baseline_v1_100ep.npz
+  artifacts/datasets/learning/learning_100ep.npz \
+  --output artifacts/models/supervised_baseline/supervised_baseline_100ep.npz
 ```
 
 Quick learning-pipeline smoke check:
@@ -110,19 +110,22 @@ bash scripts/check_current_pipeline.sh
 
 - `configs/scenes/panda_peg_in_hole_torque.yaml`: active Panda peg-in-hole torque scene.
 - `configs/controllers/fixed_impedance.yaml`: fixed impedance gain profiles.
-- `src/stiffness_copilot_mujoco/opspace_impedance.py`: torque-level OSC / Cartesian impedance controller.
-- `src/stiffness_copilot_mujoco/phase4_schema.py`: validation trace schema.
+- `src/stiffness_copilot_mujoco/controllers/impedance.py`: torque-level OSC / Cartesian impedance controller.
 - `src/stiffness_copilot_mujoco/trajectory_schema.py`: shared observation/reference/info field definitions.
 - `src/stiffness_copilot_mujoco/rollout_observation.py`: rollout observation collection.
-- `src/stiffness_copilot_mujoco/contact_state.py`: world-frame contact extraction.
-- `src/stiffness_copilot_mujoco/learning_schema.py`: minimal offline dataset schema.
+- `src/stiffness_copilot_mujoco/contact/state.py`: world-frame contact extraction.
+- `src/stiffness_copilot_mujoco/learning/dataset_schema.py`: active learning dataset schema.
+- `src/stiffness_copilot_mujoco/learning/dataset_collection.py`: non-vision Stiffness Copilot dataset collection.
+- `src/stiffness_copilot_mujoco/learning/stiffness_labels.py`: SPD stiffness label construction.
+- `src/stiffness_copilot_mujoco/learning/supervised_baseline.py`: state-conditioned stiffness baseline.
 
 ## Documentation
 
 - `docs/FRAME_CONVENTIONS.md`
 - `docs/PHASE4_STATUS.md`
 - `docs/PHASE4_VALIDATION_SCHEMA.md`
-- `docs/LEARNING_DATASET_V1.md`
+- `docs/LEARNING_DATASET.md`
+- `docs/NON_VISION_STIFFNESS_COPILOT_PLAN.md`
 
 ## Open Source References
 

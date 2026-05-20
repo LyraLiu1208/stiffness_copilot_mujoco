@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 from datetime import datetime
 from pathlib import Path
@@ -20,56 +19,16 @@ from stiffness_copilot_mujoco.learning.task_state import peg_hole_task_state
 from stiffness_copilot_mujoco.metrics.task_metrics import geometry_from_config, hole_center_position, load_scene_config
 from stiffness_copilot_mujoco.panda_control import arm_qpos, panda_arm_ids, set_arm_torque_ctrl
 from stiffness_copilot_mujoco.pose_math import site_rotation
+from stiffness_copilot_mujoco.robustness import apply_perturbation_to_scene_config, get_difficulty_preset, sample_robustness_perturbations
 from stiffness_copilot_mujoco.rollout_observation import collect_step, reset_from_config
-from stiffness_copilot_mujoco.rollouts.fixed_impedance import phase_for_step, target_position_for_phase, target_position_with_teleop_noise
+from stiffness_copilot_mujoco.rollouts.fixed_impedance import phase_for_step, target_position_for_phase, target_position_with_teleop_noise, target_rotation_with_peg_tilt
 from stiffness_copilot_mujoco.scenes import get_scene_spec, parse_active_groups
 from stiffness_copilot_mujoco.sim.ids import peg_hole_ids
-from stiffness_copilot_mujoco.sim.scene import ROOT, render_config_file, render_config_to_file
+from stiffness_copilot_mujoco.sim.scene import ROOT, render_config_to_file
 
 
 DEFAULT_OUTPUT_ROOT = ROOT / "artifacts" / "datasets" / "residual_bc"
 DEFAULT_GAIN_CONFIG = ROOT / "configs" / "controllers" / "fixed_impedance.yaml"
-
-
-def _randomized_scene_config(
-    base_config: dict,
-    rng: np.random.Generator,
-    *,
-    hole_xy_radius: float,
-    hole_yaw_max_deg: float,
-    clearance_delta_range: tuple[float, float],
-    friction_scale_range: tuple[float, float],
-) -> tuple[dict, dict[str, float | list[float]]]:
-    config = copy.deepcopy(base_config)
-    hole = config["hole"]
-    radius = float(rng.uniform(0.0, hole_xy_radius))
-    angle = float(rng.uniform(-np.pi, np.pi))
-    offset = [radius * float(np.cos(angle)), radius * float(np.sin(angle))]
-    hole["pos"] = [float(hole["pos"][0]) + offset[0], float(hole["pos"][1]) + offset[1], float(hole["pos"][2])]
-    yaw = float(rng.uniform(-np.deg2rad(hole_yaw_max_deg), np.deg2rad(hole_yaw_max_deg)))
-    hole["rotation"] = float(hole.get("rotation", 0.0)) + yaw
-
-    clearance_delta = float(rng.uniform(clearance_delta_range[0], clearance_delta_range[1]))
-    if abs(clearance_delta) > 0.0:
-        if "wall_center_radius" in hole:
-            hole["wall_center_radius"] = float(hole["wall_center_radius"]) + clearance_delta
-        if "outer_radius" in hole:
-            hole["outer_radius"] = float(hole["outer_radius"]) + clearance_delta
-        if "inner_radius" in hole:
-            hole["inner_radius"] = float(hole["inner_radius"]) + clearance_delta
-        hole["completion_lateral_tolerance"] = max(0.0005, float(hole.get("completion_lateral_tolerance", 0.002)) + clearance_delta)
-
-    contact = config.setdefault("contact", {})
-    friction = np.asarray(contact.get("friction", [0.9, 0.02, 0.002]), dtype=float)
-    friction_scale = float(rng.uniform(friction_scale_range[0], friction_scale_range[1]))
-    contact["friction"] = (friction * friction_scale).tolist()
-
-    return config, {
-        "hole_xy_offset": offset,
-        "hole_yaw_offset": yaw,
-        "clearance_delta": clearance_delta,
-        "friction_scale": friction_scale,
-    }
 
 
 def validate_residual_dataset(path: Path) -> dict:
@@ -105,6 +64,14 @@ def validate_residual_dataset(path: Path) -> dict:
     eigvals = np.linalg.eigvalsh(arrays["stiffness_matrix_target"])
     if np.any(eigvals <= 0.0):
         raise ValueError("stiffness_matrix_target must be SPD.")
+    spec = metadata.get("base_stiffness_spec", {})
+    bounds = np.asarray(spec.get("residual_bounds", []), dtype=float)
+    if bounds.size:
+        residual = np.asarray(arrays["residual_group_target"], dtype=float)
+        if residual.shape[1] != bounds.size:
+            raise ValueError(f"residual_group_target dim {residual.shape[1]} does not match residual bounds {bounds.size}.")
+        if np.any(np.abs(residual) > bounds[None, :] + 1e-9):
+            raise ValueError("residual_group_target exceeds residual bounds.")
     return metadata
 
 
@@ -112,8 +79,9 @@ def collect_residual_dataset(
     *,
     scene: str,
     output_path: Path | None = None,
-    episodes: int = 20,
+    episodes: int = 200,
     seed: int = 0,
+    difficulty: str = "medium",
     sample_stride: int = 20,
     gain_config: Path = DEFAULT_GAIN_CONFIG,
     base_profile: str | None = None,
@@ -127,13 +95,6 @@ def collect_residual_dataset(
     descend_height: float = 0.012,
     insert_depth: float = 0.03,
     command_xy_radius: float = 0.0015,
-    hole_xy_radius: float = 0.001,
-    hole_yaw_max_deg: float = 1.0,
-    teleop_noise_xy_amplitude: float = 0.0003,
-    clearance_delta_min: float = -0.0003,
-    clearance_delta_max: float = 0.0005,
-    friction_scale_min: float = 0.75,
-    friction_scale_max: float = 1.25,
     label_neighbors: int = 32,
     label_k_min: float = 180.0,
     label_k_max: float = 360.0,
@@ -153,9 +114,10 @@ def collect_residual_dataset(
 
     rng = np.random.default_rng(seed)
     scene_config = load_scene_config(spec.config_path)
-    nominal_scene_path = render_config_file(spec.config_path)
-    randomized_scene_path = ROOT / "models" / "scenes" / f"residual_bc_{scene}_learning.xml"
+    randomized_scene_path = ROOT / "models" / "scenes" / f"residual_bc_{scene}_{difficulty}_learning.xml"
     total_steps = approach_hold_steps + descend_steps + insert_steps + final_hold_steps
+    preset = get_difficulty_preset(scene, difficulty)
+    perturbations = sample_robustness_perturbations(scene=scene, difficulty=difficulty, episodes=episodes, seed=seed)
 
     state_rows: list[np.ndarray] = []
     action_rows: list[np.ndarray] = []
@@ -167,15 +129,10 @@ def collect_residual_dataset(
     randomization_rows: list[np.ndarray] = []
 
     for episode_id in range(episodes):
-        randomized_config, randomization = _randomized_scene_config(
-            scene_config,
-            rng,
-            hole_xy_radius=hole_xy_radius,
-            hole_yaw_max_deg=hole_yaw_max_deg,
-            clearance_delta_range=(clearance_delta_min, clearance_delta_max),
-            friction_scale_range=(friction_scale_min, friction_scale_max),
-        )
-        scene_path = render_config_to_file(randomized_config, randomized_scene_path) if randomization else nominal_scene_path
+        perturbation = perturbations[episode_id]
+        randomized_config = apply_perturbation_to_scene_config(scene_config, perturbation)
+        randomization = perturbation.to_dict()
+        scene_path = render_config_to_file(randomized_config, randomized_scene_path)
         model = load_model(scene_path)
         data = mujoco.MjData(model)
         reset_from_config(model, data, randomized_config)
@@ -184,13 +141,10 @@ def collect_residual_dataset(
         arm_ids = panda_arm_ids(model)
         nullspace_target_qpos = arm_qpos(data, arm_ids)
         hole_center = hole_center_position(data, task_ids)
-        target_rotation = site_rotation(data, model.site("peg_tip").id)
+        target_rotation = target_rotation_with_peg_tilt(site_rotation(data, model.site("peg_tip").id), perturbation)
         command_radius = float(rng.uniform(0.0, command_xy_radius))
         command_angle = float(rng.uniform(-np.pi, np.pi))
         xy_offset = command_radius * np.array([np.cos(command_angle), np.sin(command_angle)], dtype=float)
-        noise_cycles = float(rng.uniform(0.5, 1.5))
-        noise_phase_x = float(rng.uniform(-np.pi, np.pi))
-        noise_phase_y = float(rng.uniform(-np.pi, np.pi))
 
         for step in range(total_steps + 1):
             phase, phase_step, phase_length = phase_for_step(
@@ -222,16 +176,6 @@ def collect_residual_dataset(
                     },
                 )(),
             )
-            perturbation = type(
-                "Perturb",
-                (),
-                {
-                    "teleop_noise_xy_amplitude": teleop_noise_xy_amplitude,
-                    "teleop_noise_cycles": noise_cycles,
-                    "teleop_noise_phase_x": noise_phase_x,
-                    "teleop_noise_phase_y": noise_phase_y,
-                },
-            )()
             target_position = target_position_with_teleop_noise(
                 target_position,
                 step=step,
@@ -277,6 +221,10 @@ def collect_residual_dataset(
                             randomization["hole_yaw_offset"],
                             randomization["clearance_delta"],
                             randomization["friction_scale"],
+                            randomization["peg_tilt_x"],
+                            randomization["peg_tilt_y"],
+                            randomization["teleop_noise_xy_amplitude"],
+                            randomization["teleop_noise_cycles"],
                         ],
                         dtype=float,
                     )
@@ -330,6 +278,8 @@ def collect_residual_dataset(
         "num_episodes": episodes,
         "num_samples": int(task_state.shape[0]),
         "seed": seed,
+        "difficulty": difficulty,
+        "difficulty_preset": preset.to_metadata(),
         "sample_stride": sample_stride,
         "base_profile": base_profile,
         "gain_config": str(gain_config),
@@ -339,10 +289,20 @@ def collect_residual_dataset(
         "label_k_max": label_k_max,
         "task_state_dim": int(task_state.shape[1]),
         "residual_dim": int(residual_group.shape[1]),
-        "randomization_fields": ["hole_x", "hole_y", "hole_yaw", "clearance_delta", "friction_scale"],
+        "randomization_fields": [
+            "hole_x",
+            "hole_y",
+            "hole_yaw",
+            "clearance_delta",
+            "friction_scale",
+            "peg_tilt_x",
+            "peg_tilt_y",
+            "teleop_noise_xy_amplitude",
+            "teleop_noise_cycles",
+        ],
         "label_neighbors": label_neighbors,
     }
-    output = output_path or DEFAULT_OUTPUT_ROOT / f"{scene}_residual_bc_{datetime.now().strftime('%Y%m%d_%H%M%S')}.npz"
+    output = output_path or DEFAULT_OUTPUT_ROOT / f"{scene}_{difficulty}_{episodes}ep_seed{seed}_residual_bc.npz"
     output.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(output, **arrays, metadata=json.dumps(metadata, sort_keys=True))
     validate_residual_dataset(output)

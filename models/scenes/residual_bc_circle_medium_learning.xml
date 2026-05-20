@@ -1,0 +1,75 @@
+<mujoco model="residual_bc_circle">
+  <include file="../generated/panda_with_peg_residual_bc_circle_torque.xml"/>
+
+  <statistic center="0.45 0 0.45" extent="1.1"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+    <rgba haze="0.15 0.18 0.22 1"/>
+    <global azimuth="135" elevation="-25"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.30 0.42 0.55" rgb2="0.03 0.04 0.05" width="512" height="3072"/>
+    <texture type="2d" name="table_grid" builtin="checker" mark="edge" rgb1="0.28 0.30 0.31" rgb2="0.20 0.22 0.23"
+      markrgb="0.72 0.72 0.72" width="300" height="300"/>
+    <material name="table_mat" texture="table_grid" texuniform="true" texrepeat="4 4" reflectance="0.12"/>
+    <material name="peg_mat" rgba="0.92 0.42 0.24 1"/>
+    <material name="hole_mat" rgba="0.24 0.28 0.32 1"/>
+
+  </asset>
+
+  <default>
+    <default class="task_collision">
+      <geom condim="4" friction="0.80364 0.0178587 0.00178587" solref="0.004 1" solimp="0.95 0.99 0.001"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light name="task_key" pos="0.2 -0.7 1.8" dir="0.2 0.4 -1" directional="true"/>
+    <geom name="floor" type="plane" size="1.5 1.5 0.05" material="table_mat"/>
+
+    <body name="table" pos="0.52 0 0.18">
+      <geom name="table_top" type="box" size="0.38 0.32 0.03" material="table_mat" class="task_collision"/>
+    </body>
+
+    <body name="hole_fixture" pos="0.518652 -0.000476551 0.235">
+      <site name="hole_center" pos="0 0 0.03" size="0.008" rgba="0.18 0.62 0.72 1"/>
+      <geom name="hole_wall_00" type="box" pos="0.02267 -0.00006 0.01500" quat="0.708116 0 0 0.706097" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_01" type="box" pos="0.02224 0.00436 0.01500" quat="0.635496 0 0 0.772104" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_02" type="box" pos="0.02096 0.00861 0.01500" quat="0.556757 0 0 0.830676" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_03" type="box" pos="0.01888 0.01254 0.01500" quat="0.472655 0 0 0.881247" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_04" type="box" pos="0.01607 0.01598 0.01500" quat="0.384002 0 0 0.923332" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_05" type="box" pos="0.01265 0.01881 0.01500" quat="0.291650 0 0 0.956525" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_06" type="box" pos="0.00873 0.02092 0.01500" quat="0.196490 0 0 0.980506" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_07" type="box" pos="0.00449 0.02222 0.01500" quat="0.099438 0 0 0.995044" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_08" type="box" pos="0.00006 0.02267 0.01500" quat="0.001428 0 0 0.999999" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_09" type="box" pos="-0.00436 0.02224 0.01500" quat="-0.096596 0 0 0.995324" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_10" type="box" pos="-0.00861 0.02096 0.01500" quat="-0.193690 0 0 0.981063" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_11" type="box" pos="-0.01254 0.01888 0.01500" quat="-0.288918 0 0 0.957354" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_12" type="box" pos="-0.01598 0.01607 0.01500" quat="-0.381364 0 0 0.924425" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_13" type="box" pos="-0.01881 0.01265 0.01500" quat="-0.470137 0 0 0.882593" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_14" type="box" pos="-0.02092 0.00873 0.01500" quat="-0.554383 0 0 0.832262" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_15" type="box" pos="-0.02222 0.00449 0.01500" quat="-0.633289 0 0 0.773915" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_16" type="box" pos="-0.02267 0.00006 0.01500" quat="-0.706097 0 0 0.708116" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_17" type="box" pos="-0.02224 -0.00436 0.01500" quat="-0.772104 0 0 0.635496" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_18" type="box" pos="-0.02096 -0.00861 0.01500" quat="-0.830676 0 0 0.556757" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_19" type="box" pos="-0.01888 -0.01254 0.01500" quat="-0.881247 0 0 0.472655" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_20" type="box" pos="-0.01607 -0.01598 0.01500" quat="-0.923332 0 0 0.384002" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_21" type="box" pos="-0.01265 -0.01881 0.01500" quat="-0.956525 0 0 0.291650" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_22" type="box" pos="-0.00873 -0.02092 0.01500" quat="-0.980506 0 0 0.196490" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_23" type="box" pos="-0.00449 -0.02222 0.01500" quat="-0.995044 0 0 0.099438" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_24" type="box" pos="-0.00006 -0.02267 0.01500" quat="-0.999999 0 0 0.001428" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_25" type="box" pos="0.00436 -0.02224 0.01500" quat="-0.995324 0 0 -0.096596" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_26" type="box" pos="0.00861 -0.02096 0.01500" quat="-0.981063 0 0 -0.193690" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_27" type="box" pos="0.01254 -0.01888 0.01500" quat="-0.957354 0 0 -0.288918" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_28" type="box" pos="0.01598 -0.01607 0.01500" quat="-0.924425 0 0 -0.381364" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_29" type="box" pos="0.01881 -0.01265 0.01500" quat="-0.882593 0 0 -0.470137" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_30" type="box" pos="0.02092 -0.00873 0.01500" quat="-0.832262 0 0 -0.554383" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+      <geom name="hole_wall_31" type="box" pos="0.02222 -0.00449 0.01500" quat="-0.773915 0 0 -0.633289" size="0.0025 0.002 0.03" material="hole_mat" class="task_collision"/>
+    </body>
+
+
+  </worldbody>
+
+</mujoco>

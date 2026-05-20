@@ -9,7 +9,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from stiffness_copilot_mujoco.controllers.impedance import load_task_space_impedance_gains  # noqa: E402
-from stiffness_copilot_mujoco.evaluation.fixed_stiffness_baselines import sample_rollout_perturbations  # noqa: E402
+from stiffness_copilot_mujoco.robustness import difficulty_names, sample_robustness_perturbations  # noqa: E402
 from stiffness_copilot_mujoco.rollouts.fixed_impedance import RolloutConfig, run_fixed_stiffness_episode  # noqa: E402
 from stiffness_copilot_mujoco.scenes import get_scene_spec, scene_names  # noqa: E402
 import numpy as np  # noqa: E402
@@ -18,26 +18,18 @@ import numpy as np  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluate residual-BC base controller on one scene.")
     parser.add_argument("--scene", choices=scene_names(), required=True)
+    parser.add_argument("--difficulty", choices=difficulty_names(), default="easy")
     parser.add_argument("--episodes", type=int, default=20)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--gain-config", type=Path, default=ROOT / "configs" / "controllers" / "fixed_impedance.yaml")
     parser.add_argument("--base-profile", type=str, default=None)
-    parser.add_argument("--hole-xy-radius", type=float, default=0.001)
-    parser.add_argument("--hole-yaw-max-deg", type=float, default=1.0)
-    parser.add_argument("--teleop-noise-xy-amplitude", type=float, default=0.0002)
     args = parser.parse_args(argv)
 
     spec = get_scene_spec(args.scene)
     profile = args.base_profile or spec.base_profile
     loaded_profile, gains = load_task_space_impedance_gains(args.gain_config, profile)
     config = RolloutConfig(config_path=spec.config_path, gain_config_path=args.gain_config)
-    perturbations = sample_rollout_perturbations(
-        episodes=args.episodes,
-        seed=args.seed,
-        hole_xy_radius=args.hole_xy_radius,
-        hole_yaw_max_deg=args.hole_yaw_max_deg,
-        teleop_noise_xy_amplitude=args.teleop_noise_xy_amplitude,
-    )
+    perturbations = sample_robustness_perturbations(scene=args.scene, difficulty=args.difficulty, episodes=args.episodes, seed=args.seed)
     summaries = []
     for episode_id, perturbation in enumerate(perturbations):
         summary = run_fixed_stiffness_episode(
@@ -60,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     max_normal = np.array([row.max_normal_force for row in summaries], dtype=float)
     mean_force = np.array([row.mean_normal_force_contact for row in summaries], dtype=float)
     print(
-        f"scene={args.scene} profile={loaded_profile} episodes={len(summaries)} "
+        f"scene={args.scene} difficulty={args.difficulty} profile={loaded_profile} episodes={len(summaries)} "
         f"success_rate={float(np.mean(success)):.3f} "
         f"mean_depth={float(np.mean([row.final_depth for row in summaries])):.6f} "
         f"mean_lat={float(np.mean([row.final_lateral_error for row in summaries])):.6f} "

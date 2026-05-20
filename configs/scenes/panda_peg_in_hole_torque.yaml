@@ -15,18 +15,23 @@ table:
 
 peg:
   attachment: hand
+  shape: star_prism
+  points: 5
   pos: [0.36, -0.12, 0.31]
   hand_local_pos: [0.0, 0.0, 0.128]
-  radius: 0.028
+  outer_radius: 0.026
+  inner_radius: 0.013
   half_height: 0.070
   mass: 0.08
 
 hole:
   pos: [0.52, 0.0, 0.235]
-  segments: 16
-  wall_center_radius: 0.047
-  wall_tangent_half_length: 0.014
-  wall_radial_half_thickness: 0.006
+  shape: star
+  points: 5
+  rotation: -1.57079632679
+  segments: 10
+  outer_radius: 0.042
+  inner_radius: 0.025
+  wall_radial_half_thickness: 0.003
   wall_half_height: 0.030
-  target_radius: 0.035
-  target_half_height: 0.024
+  completion_lateral_tolerance: 0.002

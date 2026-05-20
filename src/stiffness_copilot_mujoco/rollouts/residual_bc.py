@@ -32,6 +32,7 @@ from stiffness_copilot_mujoco.rollouts.fixed_impedance import (
     scene_for_rollout,
     target_position_for_phase,
     target_position_with_teleop_noise,
+    target_rotation_with_peg_tilt,
 )
 from stiffness_copilot_mujoco.sim.ids import peg_hole_ids
 
@@ -48,6 +49,7 @@ class ResidualBCEpisodeSummary(EpisodeSummary):
     min_stiffness_eig: float
     max_stiffness_eig: float
     contact_trace: list[dict[str, float | int | str | bool]]
+    full_trace: list[dict[str, float | int | str | bool | list[float]]]
 
     def to_dict(self) -> dict[str, object]:
         result = super().to_dict()
@@ -63,6 +65,7 @@ class ResidualBCEpisodeSummary(EpisodeSummary):
                 "min_stiffness_eig": self.min_stiffness_eig,
                 "max_stiffness_eig": self.max_stiffness_eig,
                 "contact_trace": self.contact_trace,
+                "full_trace": self.full_trace,
             }
         )
         return result
@@ -100,7 +103,7 @@ def run_residual_bc_episode(
     arm_ids = panda_arm_ids(model)
     nullspace_target_qpos = arm_qpos(data, arm_ids)
     hole_center = hole_center_position(data, task_ids)
-    target_rotation = site_rotation(data, model.site(config.site_name).id)
+    target_rotation = target_rotation_with_peg_tilt(site_rotation(data, model.site(config.site_name).id), perturbation)
     loaded_profile, gains = load_task_space_impedance_gains(config.gain_config_path or DEFAULT_GAIN_CONFIG, base_profile)
     base_profile = loaded_profile
     xy = np.asarray(xy_offset, dtype=float)
@@ -179,9 +182,13 @@ def run_residual_bc_episode(
                 "contact": bool(contact.in_contact),
                 "normal_force": float(contact.normal_force),
                 "delta_norm": float(np.linalg.norm(theta_delta)),
+                "group_delta": [float(v) for v in group_delta],
+                "theta_delta": [float(v) for v in theta_delta],
+                "theta": [float(v) for v in theta],
                 "k_eig_min": float(eig[0]),
                 "k_eig_mid": float(eig[1]),
                 "k_eig_max": float(eig[2]),
+                "torque_saturated": bool(saturated),
             }
         )
         final_step = step
@@ -232,6 +239,7 @@ def run_residual_bc_episode(
         min_stiffness_eig=float(np.min(eig_array)),
         max_stiffness_eig=float(np.max(eig_array)),
         contact_trace=_contact_trace(trace_rows, contact_onset_step),
+        full_trace=trace_rows,
     )
 
 

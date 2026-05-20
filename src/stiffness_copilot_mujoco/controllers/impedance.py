@@ -45,12 +45,15 @@ class TaskSpaceImpedanceCommand:
     task_torque: np.ndarray
     nullspace_torque: np.ndarray
     wrench: np.ndarray
+    desired_task_accel: np.ndarray
     twist_error: np.ndarray
     position_error: np.ndarray
     orientation_error: np.ndarray
     linear_velocity: np.ndarray
     angular_velocity: np.ndarray
     task_inertia: np.ndarray
+    position_stiffness_matrix: np.ndarray
+    position_damping_matrix: np.ndarray
 
 
 def _tuple_floats(value: Any, *, length: int, name: str) -> tuple[float, ...]:
@@ -120,6 +123,35 @@ def _clip_arm_torque(model: mujoco.MjModel, ids: PandaArmIds, torque: np.ndarray
     return clipped
 
 
+def _as_spd_matrix(value: np.ndarray, *, name: str) -> np.ndarray:
+    matrix = np.asarray(value, dtype=float)
+    if matrix.shape != (3, 3):
+        raise ValueError(f"{name} must have shape (3, 3), got {matrix.shape}.")
+    matrix = 0.5 * (matrix + matrix.T)
+    eigvals = np.linalg.eigvalsh(matrix)
+    if np.any(eigvals <= 0.0):
+        raise ValueError(f"{name} must be positive definite, got eigenvalues {eigvals}.")
+    return matrix
+
+
+def _spd_matrix_sqrt(matrix: np.ndarray) -> np.ndarray:
+    eigvals, eigvecs = np.linalg.eigh(_as_spd_matrix(matrix, name="matrix"))
+    sqrt_matrix = eigvecs @ np.diag(np.sqrt(eigvals)) @ eigvecs.T
+    return 0.5 * (sqrt_matrix + sqrt_matrix.T)
+
+
+def _position_stiffness_matrix(
+    gains: TaskSpaceImpedanceGains,
+    position_stiffness_matrix: np.ndarray | None,
+) -> np.ndarray:
+    if position_stiffness_matrix is not None:
+        return _as_spd_matrix(position_stiffness_matrix, name="position_stiffness_matrix")
+    stiffness = np.asarray(gains.position_stiffness, dtype=float)
+    if stiffness.shape != (3,) or np.any(stiffness <= 0.0):
+        raise ValueError(f"gains.position_stiffness must contain three positive values, got {stiffness}.")
+    return np.diag(stiffness)
+
+
 def task_space_impedance_torque(
     model: mujoco.MjModel,
     data: mujoco.MjData,
@@ -129,6 +161,7 @@ def task_space_impedance_torque(
     target_rotation: np.ndarray,
     arm_ids: PandaArmIds,
     gains: TaskSpaceImpedanceGains = TaskSpaceImpedanceGains(),
+    position_stiffness_matrix: np.ndarray | None = None,
     nullspace_target_qpos: np.ndarray | None = None,
     compensate_bias: bool = True,
     clip_to_ctrlrange: bool = True,
@@ -152,13 +185,12 @@ def task_space_impedance_torque(
         ]
     )
 
-    stiffness = np.concatenate(
-        [
-            np.asarray(gains.position_stiffness, dtype=float),
-            np.asarray(gains.orientation_stiffness, dtype=float),
-        ]
-    )
-    damping = gains.damping_ratio * 2.0 * np.sqrt(stiffness)
+    k_pos = _position_stiffness_matrix(gains, position_stiffness_matrix)
+    d_pos = gains.damping_ratio * 2.0 * _spd_matrix_sqrt(k_pos)
+    k_rot = np.asarray(gains.orientation_stiffness, dtype=float)
+    if k_rot.shape != (3,) or np.any(k_rot <= 0.0):
+        raise ValueError(f"gains.orientation_stiffness must contain three positive values, got {k_rot}.")
+    d_rot = gains.damping_ratio * 2.0 * np.sqrt(k_rot)
     inverse_mass = _arm_inverse_mass_matrix(model, data, arm_ids)
     task_inertia = _task_space_inertia(
         jacobian,
@@ -166,7 +198,10 @@ def task_space_impedance_torque(
         pinv_rcond=gains.task_inertia_pinv_rcond,
     )
 
-    wrench = task_inertia @ (stiffness * twist_error - damping * site_velocity)
+    desired_linear = k_pos @ twist_error[:3] - d_pos @ site_velocity[:3]
+    desired_angular = k_rot * twist_error[3:] - d_rot * site_velocity[3:]
+    desired_task_accel = np.concatenate([desired_linear, desired_angular])
+    wrench = task_inertia @ desired_task_accel
     task_torque = jacobian.T @ wrench
 
     nullspace_torque = np.zeros(7, dtype=float)
@@ -192,10 +227,13 @@ def task_space_impedance_torque(
         task_torque=task_torque,
         nullspace_torque=nullspace_torque,
         wrench=wrench,
+        desired_task_accel=desired_task_accel,
         twist_error=twist_error,
         position_error=position_error,
         orientation_error=rotation_error,
         linear_velocity=site_velocity[:3],
         angular_velocity=site_velocity[3:],
         task_inertia=task_inertia,
+        position_stiffness_matrix=k_pos,
+        position_damping_matrix=d_pos,
     )

@@ -28,6 +28,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--insert-steps", type=int, default=1800)
     parser.add_argument("--final-hold-steps", type=int, default=400)
     parser.add_argument("--print-every", type=int, default=0)
+    parser.add_argument("--hole-xy-radius", type=float, default=0.001)
+    parser.add_argument("--hole-yaw-max-deg", type=float, default=1.0)
+    parser.add_argument("--teleop-noise-xy-amplitude", type=float, default=0.0002)
     args = parser.parse_args(argv)
 
     base = RolloutConfig()
@@ -51,12 +54,16 @@ def main(argv: list[str] | None = None) -> int:
         output_root=args.output_root,
         run_id=args.run_id,
         print_every=args.print_every,
+        hole_xy_radius=args.hole_xy_radius,
+        hole_yaw_max_deg=args.hole_yaw_max_deg,
+        teleop_noise_xy_amplitude=args.teleop_noise_xy_amplitude,
     )
     print(f"wrote: {result.output_dir}")
     for baseline, aggregate in result.aggregate.items():
         print(
             f"{baseline}: episodes={aggregate['episodes']} "
             f"contact={aggregate['contact_count']} "
+            f"completion_like={aggregate['completion_like_count']} "
             f"mean_depth={aggregate['mean_final_depth']:.6f} "
             f"mean_lat={aggregate['mean_final_lateral_error']:.6f} "
             f"max_normal={aggregate['max_max_normal_force']:.3f}"
@@ -66,4 +73,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

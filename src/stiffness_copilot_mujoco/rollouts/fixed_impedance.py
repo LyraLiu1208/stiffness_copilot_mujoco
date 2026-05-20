@@ -66,6 +66,10 @@ class RolloutPerturbation:
     teleop_noise_cycles: float = 1.0
     teleop_noise_phase_x: float = 0.0
     teleop_noise_phase_y: float = 0.0
+    clearance_delta: float = 0.0
+    friction_scale: float = 1.0
+    peg_tilt_x: float = 0.0
+    peg_tilt_y: float = 0.0
 
     def to_dict(self) -> dict[str, float | list[float]]:
         return {
@@ -75,6 +79,10 @@ class RolloutPerturbation:
             "teleop_noise_cycles": float(self.teleop_noise_cycles),
             "teleop_noise_phase_x": float(self.teleop_noise_phase_x),
             "teleop_noise_phase_y": float(self.teleop_noise_phase_y),
+            "clearance_delta": float(self.clearance_delta),
+            "friction_scale": float(self.friction_scale),
+            "peg_tilt_x": float(self.peg_tilt_x),
+            "peg_tilt_y": float(self.peg_tilt_y),
         }
 
 
@@ -194,6 +202,26 @@ def target_position_with_teleop_noise(
     return target_position + noise
 
 
+def _rotation_x(angle: float) -> np.ndarray:
+    c = float(np.cos(angle))
+    s = float(np.sin(angle))
+    return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]], dtype=float)
+
+
+def _rotation_y(angle: float) -> np.ndarray:
+    c = float(np.cos(angle))
+    s = float(np.sin(angle))
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=float)
+
+
+def target_rotation_with_peg_tilt(target_rotation: np.ndarray, perturbation: RolloutPerturbation | None) -> np.ndarray:
+    if perturbation is None:
+        return target_rotation
+    if abs(perturbation.peg_tilt_x) <= 0.0 and abs(perturbation.peg_tilt_y) <= 0.0:
+        return target_rotation
+    return np.asarray(target_rotation, dtype=float).reshape(3, 3) @ _rotation_x(perturbation.peg_tilt_x) @ _rotation_y(perturbation.peg_tilt_y)
+
+
 def scene_for_rollout(config_path: Path, perturbation: RolloutPerturbation | None) -> tuple[Path, dict]:
     scene_config = load_scene_config(config_path)
     if perturbation is None:
@@ -206,6 +234,18 @@ def scene_for_rollout(config_path: Path, perturbation: RolloutPerturbation | Non
     hole_pos[1] = float(hole_pos[1]) + float(perturbation.hole_xy_offset[1])
     hole["pos"] = hole_pos
     hole["rotation"] = float(hole.get("rotation", 0.0)) + float(perturbation.hole_yaw_offset)
+    clearance_delta = float(perturbation.clearance_delta)
+    if abs(clearance_delta) > 0.0:
+        if "wall_center_radius" in hole:
+            hole["wall_center_radius"] = float(hole["wall_center_radius"]) + clearance_delta
+        if "outer_radius" in hole:
+            hole["outer_radius"] = float(hole["outer_radius"]) + clearance_delta
+        if "inner_radius" in hole:
+            hole["inner_radius"] = float(hole["inner_radius"]) + clearance_delta
+        hole["completion_lateral_tolerance"] = max(0.0005, float(hole.get("completion_lateral_tolerance", 0.002)) + clearance_delta)
+    contact = randomized.setdefault("contact", {})
+    friction = np.asarray(contact.get("friction", [0.9, 0.02, 0.002]), dtype=float)
+    contact["friction"] = (friction * float(perturbation.friction_scale)).tolist()
     output_name = f"{Path(config_path).stem}_eval.xml"
     return render_config_to_file(randomized, ROOT / "models" / "scenes" / output_name), randomized
 
@@ -243,7 +283,7 @@ def run_fixed_stiffness_episode(
     arm_ids = panda_arm_ids(model)
     nullspace_target_qpos = arm_qpos(data, arm_ids)
     hole_center = hole_center_position(data, task_ids)
-    target_rotation = site_rotation(data, model.site(config.site_name).id)
+    target_rotation = target_rotation_with_peg_tilt(site_rotation(data, model.site(config.site_name).id), perturbation)
     if gains is None or profile is None:
         _, loaded_profile, loaded_gains = load_baseline_gains(config.gain_config_path, baseline)
         profile = loaded_profile

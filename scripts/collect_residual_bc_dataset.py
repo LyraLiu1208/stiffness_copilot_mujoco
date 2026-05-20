@@ -9,14 +9,16 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from stiffness_copilot_mujoco.learning.residual_dataset import collect_residual_dataset  # noqa: E402
+from stiffness_copilot_mujoco.robustness import difficulty_names  # noqa: E402
 from stiffness_copilot_mujoco.scenes import scene_names  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Collect residual BC stiffness-label dataset.")
     parser.add_argument("--scene", choices=scene_names(), required=True)
+    parser.add_argument("--difficulty", choices=difficulty_names(), default="medium")
     parser.add_argument("--output", type=Path, default=None)
-    parser.add_argument("--episodes", type=int, default=20)
+    parser.add_argument("--episodes", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--sample-stride", type=int, default=20)
     parser.add_argument("--gain-config", type=Path, default=ROOT / "configs" / "controllers" / "fixed_impedance.yaml")
@@ -32,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
         output_path=args.output,
         episodes=args.episodes,
         seed=args.seed,
+        difficulty=args.difficulty,
         sample_stride=args.sample_stride,
         gain_config=args.gain_config,
         base_profile=args.base_profile,

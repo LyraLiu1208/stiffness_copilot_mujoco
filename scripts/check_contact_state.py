@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     for step in range(args.max_steps):
         progress = min(step / max(args.max_steps - 1, 1), 1.0)
         z_offset = 0.18 + progress * (-0.03 - 0.18)
-        target_position = hole_center + np.array([0.016, 0.0, z_offset], dtype=float)
+        target_position = hole_center + np.array([0.030, 0.0, z_offset], dtype=float)
         command = task_space_impedance_torque(
             model,
             data,

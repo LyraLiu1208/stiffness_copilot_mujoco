@@ -6,7 +6,7 @@ The active controller is a torque-level Panda `peg_tip` operational-space impeda
 
 ```text
 desired peg_tip pose
--> fixed task-space stiffness/damping
+-> fixed or externally supplied task-space stiffness/damping
 -> task-space inertia Mx = (J M^-1 J^T)^-1
 -> task wrench
 -> joint torque J^T F
@@ -14,6 +14,11 @@ desired peg_tip pose
 -> qfrc_bias compensation
 -> MuJoCo torque motor ctrl
 ```
+
+The translational impedance path accepts either the configured diagonal
+`[kx, ky, kz]` profile or a full SPD translational `K_3x3` matrix. Full matrix
+support is used by the non-vision Stiffness Copilot path; the fixed baselines
+continue to use diagonal gains from `configs/controllers/fixed_impedance.yaml`.
 
 The controller structure is adapted from `kevinzakka/mjctrl` `opspace.py`; attribution is recorded in `THIRD_PARTY_NOTICES.md`.
 
@@ -91,7 +96,7 @@ artifacts/evaluations/fixed_stiffness_baselines/<run_id>/
 Learning datasets and models use long-term paths:
 
 ```text
-artifacts/datasets/learning_v1/<run_id>.npz
+artifacts/datasets/learning/<run_id>.npz
 artifacts/models/supervised_baseline/<run_id>.npz
 ```
 
@@ -130,4 +135,4 @@ Interpretation:
 
 ## Handoff
 
-The current baseline and learning pipeline support the next step: design learned stiffness targets. The temporary supervised target remains diagonal `[kx, ky, kz]`; the final planned target is translational `K_3x3` SPD via an SPD-safe parameterization.
+The active task now uses a hexagonal hole fixture for richer peg-wall contact directions. The learning pipeline targets translational `K_3x3` SPD via a Cholesky/log-diagonal parameterization.

@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 
 from stiffness_copilot_mujoco.controllers.impedance import load_task_space_impedance_gains
-from stiffness_copilot_mujoco.evaluation.fixed_stiffness_baselines import sample_rollout_perturbations
 from stiffness_copilot_mujoco.learning.residual_stiffness import ResidualSPDStiffnessPolicy
+from stiffness_copilot_mujoco.robustness import get_difficulty_preset, sample_robustness_perturbations
 from stiffness_copilot_mujoco.rollouts.fixed_impedance import EpisodeSummary, RolloutConfig, run_fixed_stiffness_episode
 from stiffness_copilot_mujoco.rollouts.residual_bc import ResidualBCEpisodeSummary, run_residual_bc_episode
 from stiffness_copilot_mujoco.scenes import get_scene_spec
@@ -86,9 +86,7 @@ def evaluate_residual_bc(
     output_root: Path = DEFAULT_OUTPUT_ROOT,
     run_id: str | None = None,
     include_base: bool = True,
-    hole_xy_radius: float = 0.001,
-    hole_yaw_max_deg: float = 1.0,
-    teleop_noise_xy_amplitude: float = 0.0002,
+    difficulty: str = "easy",
 ) -> ResidualBCEvaluationResult:
     spec = get_scene_spec(scene)
     profile = base_profile or spec.base_profile
@@ -97,13 +95,8 @@ def evaluate_residual_bc(
     policy = ResidualSPDStiffnessPolicy.load(policy_path)
     output_dir = output_root / (run_id or f"{scene}_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
     output_dir.mkdir(parents=True, exist_ok=False)
-    perturbations = sample_rollout_perturbations(
-        episodes=episodes,
-        seed=seed,
-        hole_xy_radius=hole_xy_radius,
-        hole_yaw_max_deg=hole_yaw_max_deg,
-        teleop_noise_xy_amplitude=teleop_noise_xy_amplitude,
-    )
+    preset = get_difficulty_preset(scene, difficulty)
+    perturbations = sample_robustness_perturbations(scene=scene, difficulty=difficulty, episodes=episodes, seed=seed)
     xy = np.zeros(2, dtype=float)
     summaries: list[EpisodeSummary] = []
     for episode_id, perturbation in enumerate(perturbations):
@@ -157,11 +150,9 @@ def evaluate_residual_bc(
                 "base_profile": profile,
                 "gain_config": str(gain_config),
                 "include_base": include_base,
-                "randomization": {
-                    "hole_xy_radius": hole_xy_radius,
-                    "hole_yaw_max_deg": hole_yaw_max_deg,
-                    "teleop_noise_xy_amplitude": teleop_noise_xy_amplitude,
-                },
+                "difficulty": difficulty,
+                "difficulty_preset": preset.to_metadata(),
+                "randomization": "difficulty_preset",
             },
             indent=2,
             sort_keys=True,

@@ -13,6 +13,7 @@ from stiffness_copilot_mujoco.rollouts.fixed_impedance import (
     BaselineName,
     EpisodeSummary,
     RolloutConfig,
+    RolloutPerturbation,
     run_fixed_stiffness_episode,
 )
 from stiffness_copilot_mujoco.sim.scene import ROOT
@@ -28,11 +29,32 @@ class BaselineEvaluationResult:
     aggregate: dict[str, dict[str, float | int]]
 
 
-def sample_paired_offsets(*, episodes: int, seed: int, max_radius: float = 0.018) -> np.ndarray:
+def sample_rollout_perturbations(
+    *,
+    episodes: int,
+    seed: int,
+    hole_xy_radius: float = 0.001,
+    hole_yaw_max_deg: float = 1.0,
+    teleop_noise_xy_amplitude: float = 0.0002,
+    teleop_noise_cycles_min: float = 0.5,
+    teleop_noise_cycles_max: float = 1.5,
+) -> tuple[RolloutPerturbation, ...]:
     rng = np.random.default_rng(seed)
-    radius = rng.uniform(0.0, max_radius, size=episodes)
-    angle = rng.uniform(-np.pi, np.pi, size=episodes)
-    return np.stack([radius * np.cos(angle), radius * np.sin(angle)], axis=1)
+    perturbations: list[RolloutPerturbation] = []
+    for _ in range(episodes):
+        radius = rng.uniform(0.0, hole_xy_radius)
+        angle = rng.uniform(-np.pi, np.pi)
+        perturbations.append(
+            RolloutPerturbation(
+                hole_xy_offset=(float(radius * np.cos(angle)), float(radius * np.sin(angle))),
+                hole_yaw_offset=float(rng.uniform(-np.deg2rad(hole_yaw_max_deg), np.deg2rad(hole_yaw_max_deg))),
+                teleop_noise_xy_amplitude=float(teleop_noise_xy_amplitude),
+                teleop_noise_cycles=float(rng.uniform(teleop_noise_cycles_min, teleop_noise_cycles_max)),
+                teleop_noise_phase_x=float(rng.uniform(-np.pi, np.pi)),
+                teleop_noise_phase_y=float(rng.uniform(-np.pi, np.pi)),
+            )
+        )
+    return tuple(perturbations)
 
 
 def aggregate_summaries(summaries: list[EpisodeSummary]) -> dict[str, dict[str, float | int]]:
@@ -74,6 +96,9 @@ def evaluate_fixed_stiffness_baselines(
     output_root: Path = DEFAULT_OUTPUT_ROOT,
     run_id: str | None = None,
     print_every: int = 0,
+    hole_xy_radius: float = 0.001,
+    hole_yaw_max_deg: float = 1.0,
+    teleop_noise_xy_amplitude: float = 0.0002,
 ) -> BaselineEvaluationResult:
     if episodes <= 0:
         raise ValueError("episodes must be positive.")
@@ -98,16 +123,24 @@ def evaluate_fixed_stiffness_baselines(
     output_dir = output_root / run_name
     output_dir.mkdir(parents=True, exist_ok=False)
 
-    offsets = sample_paired_offsets(episodes=episodes, seed=seed)
+    perturbations = sample_rollout_perturbations(
+        episodes=episodes,
+        seed=seed,
+        hole_xy_radius=hole_xy_radius,
+        hole_yaw_max_deg=hole_yaw_max_deg,
+        teleop_noise_xy_amplitude=teleop_noise_xy_amplitude,
+    )
+    centered_command = np.zeros(2, dtype=float)
     summaries: list[EpisodeSummary] = []
-    for episode_id, xy_offset in enumerate(offsets):
+    for episode_id, perturbation in enumerate(perturbations):
         for baseline in ("low", "high"):
             summary = run_fixed_stiffness_episode(
                 baseline=baseline,  # type: ignore[arg-type]
                 seed=seed,
-                xy_offset=xy_offset,
+                xy_offset=centered_command,
                 config=rollout_config,
                 episode_id=episode_id,
+                perturbation=perturbation,
             )
             summaries.append(summary)
             print(
@@ -125,7 +158,12 @@ def evaluate_fixed_stiffness_baselines(
     run_config = {
         "episodes": episodes,
         "seed": seed,
-        "offset_sampling": "radius ~ Uniform(0.0, 0.018), angle ~ Uniform(-pi, pi)",
+        "command": "centered hole target, xy_offset = [0, 0]",
+        "randomization": {
+            "hole_xy_radius": hole_xy_radius,
+            "hole_yaw_max_deg": hole_yaw_max_deg,
+            "teleop_noise_xy_amplitude": teleop_noise_xy_amplitude,
+        },
         "baselines": {"low": "soft", "high": "stiff"},
         "config_path": str(rollout_config.config_path),
         "gain_config_path": str(rollout_config.gain_config_path),
@@ -145,6 +183,5 @@ __all__ = [
     "BaselineEvaluationResult",
     "aggregate_summaries",
     "evaluate_fixed_stiffness_baselines",
-    "sample_paired_offsets",
+    "sample_rollout_perturbations",
 ]
-

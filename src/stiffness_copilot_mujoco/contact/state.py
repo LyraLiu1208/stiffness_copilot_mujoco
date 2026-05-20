@@ -60,6 +60,7 @@ def extract_contact_state(sim) -> ContactState:
     data = query.data
     ids = query.task_ids
     hole_geoms = set(ids.hole_wall_geoms)
+    peg_geoms = set(ids.peg_geoms)
     best: ContactState | None = None
     best_force = -1.0
 
@@ -67,7 +68,7 @@ def extract_contact_state(sim) -> ContactState:
         contact = data.contact[contact_idx]
         geom1 = int(contact.geom1)
         geom2 = int(contact.geom2)
-        if ids.peg_geom not in (geom1, geom2):
+        if geom1 not in peg_geoms and geom2 not in peg_geoms:
             continue
         if geom1 not in hole_geoms and geom2 not in hole_geoms:
             continue
@@ -107,6 +108,35 @@ def extract_contact_state(sim) -> ContactState:
     return best if best is not None else _zero_contact()
 
 
+def extract_net_peg_hole_contact_force_world(sim) -> np.ndarray:
+    query = _as_query(sim)
+    model = query.model
+    data = query.data
+    ids = query.task_ids
+    hole_geoms = set(ids.hole_wall_geoms)
+    peg_geoms = set(ids.peg_geoms)
+    net_force = np.zeros(3, dtype=float)
+
+    for contact_idx in range(data.ncon):
+        contact = data.contact[contact_idx]
+        geom1 = int(contact.geom1)
+        geom2 = int(contact.geom2)
+        if geom1 not in peg_geoms and geom2 not in peg_geoms:
+            continue
+        if geom1 not in hole_geoms and geom2 not in hole_geoms:
+            continue
+
+        force_local = np.zeros(6, dtype=float)
+        mujoco.mj_contactForce(model, data, contact_idx, force_local)
+        frame = np.asarray(contact.frame, dtype=float).reshape(3, 3)
+        force_world = force_local[:3] @ frame
+        if geom2 in peg_geoms:
+            force_world = -force_world
+        net_force += force_world
+
+    return net_force
+
+
 def contact_state_vector(state: ContactState) -> np.ndarray:
     return np.concatenate(
         [
@@ -123,4 +153,3 @@ def contact_state_vector(state: ContactState) -> np.ndarray:
             np.array([state.penetration_depth, state.contact_velocity], dtype=float),
         ]
     )
-
