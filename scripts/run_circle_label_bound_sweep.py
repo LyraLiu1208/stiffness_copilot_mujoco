@@ -38,13 +38,28 @@ class LabelBoundCandidate:
         }
 
 
-CANDIDATES = (
+NARROW_CANDIDATES = (
     LabelBoundCandidate("current_k180_360_b035", 180.0, 360.0, 0.35),
     LabelBoundCandidate("narrow_k200_340_b025", 200.0, 340.0, 0.25),
     LabelBoundCandidate("soft_k180_320_b025", 180.0, 320.0, 0.25),
     LabelBoundCandidate("conservative_k220_340_b020", 220.0, 340.0, 0.20),
     LabelBoundCandidate("very_conservative_k220_330_b015", 220.0, 330.0, 0.15),
 )
+
+WIDEN_CANDIDATES = (
+    LabelBoundCandidate("current_k180_360_b035", 180.0, 360.0, 0.35),
+    LabelBoundCandidate("soft_widen_k160_360_b035", 160.0, 360.0, 0.35),
+    LabelBoundCandidate("softer_k140_360_b035", 140.0, 360.0, 0.35),
+    LabelBoundCandidate("widen_k160_380_b035", 160.0, 380.0, 0.35),
+    LabelBoundCandidate("wide_authority_k140_380_b045", 140.0, 380.0, 0.45),
+    LabelBoundCandidate("soft_authority_k120_360_b045", 120.0, 360.0, 0.45),
+)
+
+CANDIDATE_PRESETS = {
+    "narrow": NARROW_CANDIDATES,
+    "widen": WIDEN_CANDIDATES,
+    "all": NARROW_CANDIDATES + WIDEN_CANDIDATES[1:],
+}
 
 
 def metadata_for_dataset(dataset: Path) -> dict:
@@ -134,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset-output-root", type=Path, default=DATASET_OUTPUT_ROOT / "label_bound_sweep")
     parser.add_argument("--model-output-root", type=Path, default=MODEL_OUTPUT_ROOT)
     parser.add_argument("--eval-output-root", type=Path, default=EVAL_OUTPUT_ROOT)
+    parser.add_argument("--preset", choices=tuple(CANDIDATE_PRESETS), default="narrow")
     parser.add_argument("--epochs", type=int, default=80)
     parser.add_argument("--hidden-dim", type=int, default=64)
     parser.add_argument("--lr", type=float, default=0.01)
@@ -151,12 +167,14 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError(f"This sweep currently assumes circle medium; got difficulty={difficulty!r}.")
     episodes = int(source_metadata["num_episodes"])
     dataset_seed = int(source_metadata.get("seed", 0))
-    sweep_dir = args.eval_output_root / f"{scene}_{difficulty}_{episodes}ep_label_bound_sweep"
+    candidates = CANDIDATE_PRESETS[args.preset]
+    reference_candidate = candidates[0].name
+    sweep_dir = args.eval_output_root / f"{scene}_{difficulty}_{episodes}ep_label_bound_{args.preset}_sweep"
     sweep_dir.mkdir(parents=True, exist_ok=True)
 
     rows: list[dict] = []
     reference_metrics: dict | None = None
-    for candidate in CANDIDATES:
+    for candidate in candidates:
         relabeled = args.dataset_output_root / f"{scene}_{difficulty}_{episodes}ep_{candidate.name}_seed{dataset_seed}_residual_bc.npz"
         print(f"relabeling candidate={candidate.name} output={relabeled}", flush=True)
         relabel_residual_dataset(
@@ -204,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
                     aggregate = json.load(handle)
                 row["evaluation_dir"] = str(eval_dir)
                 row["residual_metrics"] = aggregate["residual_bc"]
-                if candidate.name == CANDIDATES[0].name:
+                if candidate.name == reference_candidate:
                     reference_metrics = aggregate["residual_bc"]
                     annotate_against_reference(row, None)
                 else:
@@ -243,7 +261,9 @@ def main(argv: list[str] | None = None) -> int:
         "lr": args.lr,
         "seed": args.seed,
         "evaluated": args.evaluate,
-        "reference_candidate": CANDIDATES[0].name,
+        "preset": args.preset,
+        "reference_candidate": reference_candidate,
+        "candidate_configs": [candidate.to_metadata() for candidate in candidates],
         "selection_rule": "Prefer candidates with success >= current, catastrophic <= current, p95 < current, p99 < current; otherwise inspect Pareto rows.",
         "rows": rows,
         "ranking": ranked,
