@@ -46,16 +46,21 @@ class ResidualRRLRewardConfig:
     progress_weight: float = 8.0
     force_weight: float = 0.002
     force_clip: float = 500.0
-    force_tail_weight: float = 0.02
+    force_tail_weight: float = 0.0
+    safe_force_threshold: float = 200.0
+    tail_force_threshold: float = 500.0
+    tail_quadratic_weight: float = 1e-5
+    catastrophic_force_threshold: float = 1000.0
+    catastrophic_termination_threshold: float = 30000.0
+    catastrophic_penalty: float = 500.0
     lateral_weight: float = 15.0
     torque_saturation_weight: float = 0.05
-    bc_deviation_weight: float = 0.5
+    bc_deviation_weight: float = 5.0
     action_rate_weight: float = 0.02
     success_bonus: float = 50.0
     failure_penalty: float = 50.0
     low_force_success_bonus: float = 20.0
     low_force_success_threshold: float = 200.0
-    catastrophic_force_threshold: float = 30000.0
     progress_clip: float = 0.001
     max_torque_saturation_count: int = 500
 
@@ -251,7 +256,7 @@ class ResidualInsertionEnv:
                 self.early_terminated = True
                 self.early_termination_reason = terminal_reason
                 break
-            if self.max_episode_force >= self.reward_config.catastrophic_force_threshold:
+            if self.max_episode_force >= self.reward_config.catastrophic_termination_threshold:
                 done = True
                 terminal_reason = "catastrophic_force"
                 self.early_terminated = True
@@ -340,11 +345,15 @@ class ResidualInsertionEnv:
         action_rate: float,
     ) -> dict[str, float]:
         clipped_force = min(float(normal_force), self.reward_config.force_clip)
-        high_force_excess = max(float(normal_force) - self.reward_config.force_clip, 0.0)
+        tail_excess = max(float(normal_force) - self.reward_config.tail_force_threshold, 0.0)
+        force_excess = max(float(normal_force) - self.reward_config.safe_force_threshold, 0.0)
+        catastrophic = float(normal_force) >= self.reward_config.catastrophic_force_threshold
         return {
             "progress": self.reward_config.progress_weight * depth_progress,
             "force": -self.reward_config.force_weight * clipped_force,
-            "force_tail": -self.reward_config.force_tail_weight * high_force_excess,
+            "force_tail": -self.reward_config.force_tail_weight * tail_excess,
+            "force_tail_quadratic": -self.reward_config.tail_quadratic_weight * float(force_excess**2),
+            "catastrophic": -self.reward_config.catastrophic_penalty if catastrophic else 0.0,
             "lateral": -self.reward_config.lateral_weight * float(lateral),
             "torque_saturation": -self.reward_config.torque_saturation_weight * float(torque_saturation_count),
             "bc_deviation": -self.reward_config.bc_deviation_weight * float(bc_deviation**2),

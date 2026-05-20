@@ -13,6 +13,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from stiffness_copilot_mujoco.learning.residual_rrl import (  # noqa: E402
+    POLICY_MODES,
     ResidualActorCriticPolicy,
     save_actor_critic_checkpoint,
     save_residual_rrl_policy,
@@ -92,7 +93,8 @@ def deterministic_eval(
         obs = env.reset(seed=seed, perturbation=perturbation, episode_id=episode_id)
         done = False
         while not done:
-            action = policy.deterministic_action_np(obs)
+            bc_action = bc_policy.predict(obs)[3]
+            action = policy.deterministic_action_np(obs, bc_action=bc_action)
             obs, _, done, _ = env.step(action)
         summary = env.episode_summary_info()
         successes.append(float(summary["completion_like"]))
@@ -103,8 +105,26 @@ def deterministic_eval(
         "eval_success_rate": float(np.mean(successes)),
         "eval_mean_max_normal_force": float(np.mean(max_forces)),
         "eval_p95_max_normal_force": float(np.percentile(max_forces, 95.0)),
+        "eval_p99_max_normal_force": float(np.percentile(max_forces, 99.0)),
+        "eval_max_normal_force": float(np.max(max_forces)),
         "eval_mean_reward_sum": float(np.mean(rewards)),
     }
+
+
+def reward_config_from_args(args: argparse.Namespace) -> ResidualRRLRewardConfig:
+    return ResidualRRLRewardConfig(
+        force_weight=args.force_weight,
+        force_clip=args.force_clip,
+        force_tail_weight=args.force_tail_weight,
+        safe_force_threshold=args.safe_force_threshold,
+        tail_force_threshold=args.tail_force_threshold,
+        tail_quadratic_weight=args.tail_quadratic_weight,
+        catastrophic_force_threshold=args.catastrophic_force_threshold,
+        catastrophic_termination_threshold=args.catastrophic_termination_threshold,
+        catastrophic_penalty=args.catastrophic_penalty,
+        bc_deviation_weight=args.bc_deviation_weight,
+        action_rate_weight=args.action_rate_weight,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -122,15 +142,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gamma", type=float, default=0.995)
     parser.add_argument("--gae-lambda", type=float, default=0.95)
     parser.add_argument("--clip-ratio", type=float, default=0.2)
-    parser.add_argument("--actor-lr", type=float, default=3e-4)
-    parser.add_argument("--critic-lr", type=float, default=1e-3)
-    parser.add_argument("--entropy-coef", type=float, default=0.001)
+    parser.add_argument("--actor-lr", type=float, default=1e-4)
+    parser.add_argument("--critic-lr", type=float, default=5e-4)
+    parser.add_argument("--entropy-coef", type=float, default=0.0)
     parser.add_argument("--value-coef", type=float, default=0.5)
     parser.add_argument("--max-grad-norm", type=float, default=0.5)
-    parser.add_argument("--target-kl", type=float, default=0.03)
+    parser.add_argument("--target-kl", type=float, default=0.01)
     parser.add_argument("--control-stride", type=int, default=10)
     parser.add_argument("--eval-every", type=int, default=10000)
     parser.add_argument("--eval-episodes", type=int, default=5)
+    parser.add_argument("--safety-eval-seed", type=int, default=0)
+    parser.add_argument("--safety-eval-episodes", type=int, default=50)
+    parser.add_argument("--safety-eval-every", type=int, default=10000)
+    parser.add_argument("--policy-mode", choices=POLICY_MODES, default="bc_residual")
+    parser.add_argument("--residual-alpha", type=float, default=0.05)
+    parser.add_argument("--correction-bound-scale", type=float, default=1.0)
+    parser.add_argument("--force-weight", type=float, default=0.002)
+    parser.add_argument("--force-clip", type=float, default=500.0)
+    parser.add_argument("--force-tail-weight", type=float, default=0.0)
+    parser.add_argument("--safe-force-threshold", type=float, default=200.0)
+    parser.add_argument("--tail-force-threshold", type=float, default=500.0)
+    parser.add_argument("--catastrophic-force-threshold", type=float, default=1000.0)
+    parser.add_argument("--catastrophic-termination-threshold", type=float, default=30000.0)
+    parser.add_argument("--tail-quadratic-weight", type=float, default=1e-5)
+    parser.add_argument("--catastrophic-penalty", type=float, default=500.0)
+    parser.add_argument("--bc-deviation-weight", type=float, default=5.0)
+    parser.add_argument("--action-rate-weight", type=float, default=0.02)
     parser.add_argument("--max-steps", type=int, default=None, help="Optional MuJoCo step cap for smoke tests.")
     parser.add_argument("--run-id", type=str, default=None)
     args = parser.parse_args(argv)
@@ -156,8 +193,14 @@ def main(argv: list[str] | None = None) -> int:
     metrics_path = run_dir / "training_metrics.jsonl"
 
     rollout_config = RolloutConfig(config_path=spec.config_path, gain_config_path=args.gain_config, max_steps=args.max_steps)
-    reward_config = ResidualRRLRewardConfig()
-    policy = ResidualActorCriticPolicy.from_bc(bc_policy, seed=args.seed)
+    reward_config = reward_config_from_args(args)
+    policy = ResidualActorCriticPolicy.from_bc(
+        bc_policy,
+        seed=args.seed,
+        policy_mode=args.policy_mode,
+        residual_alpha=args.residual_alpha,
+        correction_bound_scale=args.correction_bound_scale,
+    )
     optimizer = torch.optim.Adam(
         [
             {"params": list(policy.actor.parameters()) + [policy.log_std], "lr": args.actor_lr},
@@ -216,8 +259,14 @@ def main(argv: list[str] | None = None) -> int:
                 if total_steps >= args.timesteps:
                     break
                 obs_tensor = torch.as_tensor(obs[None, :], dtype=torch.float64)
+                bc_action_np = bc_policy.predict(obs)[3]
+                bc_action_tensor = torch.as_tensor(bc_action_np[None, :], dtype=torch.float64)
                 with torch.no_grad():
-                    raw_action, bounded_action, log_prob, value = policy.act(obs_tensor, deterministic=False)
+                    raw_action, bounded_action, log_prob, value = policy.act(
+                        obs_tensor,
+                        deterministic=False,
+                        bc_action=bc_action_tensor,
+                    )
                 next_obs, reward, done, info = env.step(bounded_action.cpu().numpy()[0])
                 obs_buf.append(obs.copy())
                 raw_action_buf.append(raw_action.cpu().numpy()[0].copy())
@@ -326,6 +375,20 @@ def main(argv: list[str] | None = None) -> int:
                         reward_config=reward_config,
                     )
                 )
+            if args.safety_eval_every > 0 and total_steps % args.safety_eval_every < args.rollout_steps:
+                safety = deterministic_eval(
+                    policy=policy,
+                    bc_policy=bc_policy,
+                    scene=args.scene,
+                    difficulty=args.difficulty,
+                    seed=args.safety_eval_seed,
+                    episodes=args.safety_eval_episodes,
+                    rollout_config=rollout_config,
+                    base_profile=spec.base_profile,
+                    control_stride=args.control_stride,
+                    reward_config=reward_config,
+                )
+                metric.update({f"safety_{key}": value for key, value in safety.items()})
             metrics_handle.write(json.dumps(metric, sort_keys=True) + "\n")
             metrics_handle.flush()
             print(json.dumps(metric, sort_keys=True))
@@ -338,10 +401,14 @@ def main(argv: list[str] | None = None) -> int:
         "difficulty": args.difficulty,
         "seed": args.seed,
         "bc_policy": str(args.bc_policy),
+        "source_bc_policy": str(args.bc_policy),
         "run_dir": str(run_dir),
         "timesteps": total_steps,
         "control_stride": args.control_stride,
         "reward_config": reward_config.to_dict(),
+        "policy_mode": args.policy_mode,
+        "residual_alpha": args.residual_alpha,
+        "correction_bound_scale": args.correction_bound_scale,
     }
     np_policy = policy.to_numpy_policy(metadata=metadata)
     save_residual_rrl_policy(

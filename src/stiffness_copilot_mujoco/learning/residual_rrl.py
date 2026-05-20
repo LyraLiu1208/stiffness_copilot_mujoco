@@ -10,6 +10,9 @@ import numpy as np
 from stiffness_copilot_mujoco.learning.residual_stiffness import BaseStiffnessSpec, ResidualSPDStiffnessPolicy
 
 
+POLICY_MODES = ("direct", "bc_residual")
+
+
 def _torch():
     try:
         import torch
@@ -33,6 +36,18 @@ class ResidualRRLPolicy:
     base_spec: BaseStiffnessSpec
     metadata: dict[str, Any]
 
+    @property
+    def policy_mode(self) -> str:
+        return str(self.metadata.get("policy_mode", "direct"))
+
+    @property
+    def residual_alpha(self) -> float:
+        return float(self.metadata.get("residual_alpha", 1.0))
+
+    @property
+    def correction_bound_scale(self) -> float:
+        return float(self.metadata.get("correction_bound_scale", 1.0))
+
     @classmethod
     def load(cls, path: Path) -> "ResidualRRLPolicy":
         with np.load(path, allow_pickle=False) as data:
@@ -52,12 +67,23 @@ class ResidualRRLPolicy:
             )
 
     @classmethod
-    def from_bc(cls, bc_policy: ResidualSPDStiffnessPolicy, *, log_std_init: float = -2.0) -> "ResidualRRLPolicy":
+    def from_bc(
+        cls,
+        bc_policy: ResidualSPDStiffnessPolicy,
+        *,
+        log_std_init: float = -2.0,
+        policy_mode: str = "direct",
+        residual_alpha: float = 1.0,
+        correction_bound_scale: float = 1.0,
+        source_bc_policy: str | None = None,
+    ) -> "ResidualRRLPolicy":
+        if policy_mode not in POLICY_MODES:
+            raise ValueError(f"Unsupported policy_mode {policy_mode!r}.")
         return cls(
             w1=bc_policy.w1.copy(),
             b1=bc_policy.b1.copy(),
-            w2=bc_policy.w2.copy(),
-            b2=bc_policy.b2.copy(),
+            w2=bc_policy.w2.copy() if policy_mode == "direct" else np.zeros_like(bc_policy.w2),
+            b2=bc_policy.b2.copy() if policy_mode == "direct" else np.zeros_like(bc_policy.b2),
             x_mean=bc_policy.x_mean.copy(),
             x_std=bc_policy.x_std.copy(),
             y_mean=bc_policy.y_mean.copy(),
@@ -66,6 +92,10 @@ class ResidualRRLPolicy:
             base_spec=bc_policy.base_spec,
             metadata={
                 "schema_version": "residual_rrl_policy_v1",
+                "policy_mode": policy_mode,
+                "residual_alpha": float(residual_alpha),
+                "correction_bound_scale": float(correction_bound_scale),
+                "source_bc_policy": source_bc_policy,
                 "source_bc_schema_version": bc_policy.metadata.get("schema_version", "unknown"),
                 "source_bc_metadata": bc_policy.metadata,
             },
@@ -75,25 +105,55 @@ class ResidualRRLPolicy:
     def action_dim(self) -> int:
         return int(self.b2.shape[0])
 
-    def predict_group_delta_raw(self, task_state: np.ndarray) -> np.ndarray:
+    def actor_output_raw(self, task_state: np.ndarray) -> np.ndarray:
         x = np.asarray(task_state, dtype=float)
         if x.shape != self.x_mean.shape:
             raise ValueError(f"task_state must have shape {self.x_mean.shape}, got {x.shape}.")
         x_norm = (x - self.x_mean) / self.x_std
         hidden = np.maximum(0.0, x_norm @ self.w1 + self.b1)
-        y_norm = hidden @ self.w2 + self.b2
-        return y_norm * self.y_std + self.y_mean
+        return hidden @ self.w2 + self.b2
+
+    def predict_group_delta_raw(self, task_state: np.ndarray) -> np.ndarray:
+        raw = self.actor_output_raw(task_state)
+        if self.policy_mode == "direct":
+            return raw * self.y_std + self.y_mean
+        if self.policy_mode == "bc_residual":
+            return raw
+        raise ValueError(f"Unsupported policy_mode {self.policy_mode!r}.")
 
     def bound_raw_action(self, raw: np.ndarray) -> np.ndarray:
         raw = np.asarray(raw, dtype=float)
         bounds = np.maximum(self.base_spec.residual_bounds, 1e-12)
         return self.base_spec.residual_bounds * np.tanh(raw / bounds)
 
-    def predict_group_delta(self, task_state: np.ndarray) -> np.ndarray:
-        return self.bound_raw_action(self.predict_group_delta_raw(task_state))
+    def bound_correction(self, raw: np.ndarray) -> np.ndarray:
+        raw = np.asarray(raw, dtype=float)
+        correction_bound = self.correction_bound_scale * self.base_spec.residual_bounds
+        return correction_bound * np.tanh(raw)
 
-    def predict(self, task_state: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        bounded = self.predict_group_delta(task_state)
+    def predict_group_delta(self, task_state: np.ndarray, *, bc_policy: ResidualSPDStiffnessPolicy | None = None) -> np.ndarray:
+        raw = self.predict_group_delta_raw(task_state)
+        if self.policy_mode == "direct":
+            return self.bound_raw_action(raw)
+        if self.policy_mode == "bc_residual":
+            if bc_policy is None:
+                raise ValueError("bc_residual RRL policy prediction requires bc_policy.")
+            bc_action = bc_policy.predict(task_state)[3]
+            correction = self.bound_correction(raw)
+            return np.clip(
+                bc_action + self.residual_alpha * correction,
+                -self.base_spec.residual_bounds,
+                self.base_spec.residual_bounds,
+            )
+        raise ValueError(f"Unsupported policy_mode {self.policy_mode!r}.")
+
+    def predict(
+        self,
+        task_state: np.ndarray,
+        *,
+        bc_policy: ResidualSPDStiffnessPolicy | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        bounded = self.predict_group_delta(task_state, bc_policy=bc_policy)
         matrix, theta, delta = self.base_spec.matrix_from_group_delta(bounded, clip=True)
         return matrix, theta, delta, bounded
 
@@ -143,7 +203,12 @@ class ResidualActorCriticPolicy:
         y_mean: Any,
         y_std: Any,
         base_spec: BaseStiffnessSpec,
+        policy_mode: str = "direct",
+        residual_alpha: float = 1.0,
+        correction_bound_scale: float = 1.0,
     ):
+        if policy_mode not in POLICY_MODES:
+            raise ValueError(f"Unsupported policy_mode {policy_mode!r}.")
         self.actor = actor
         self.critic = critic
         self.log_std = log_std
@@ -152,6 +217,9 @@ class ResidualActorCriticPolicy:
         self.y_mean = y_mean
         self.y_std = y_std
         self.base_spec = base_spec
+        self.policy_mode = policy_mode
+        self.residual_alpha = float(residual_alpha)
+        self.correction_bound_scale = float(correction_bound_scale)
 
     @classmethod
     def from_bc(
@@ -161,7 +229,12 @@ class ResidualActorCriticPolicy:
         hidden_dim: int | None = None,
         log_std_init: float = -2.0,
         seed: int = 0,
+        policy_mode: str = "direct",
+        residual_alpha: float = 1.0,
+        correction_bound_scale: float = 1.0,
     ) -> "ResidualActorCriticPolicy":
+        if policy_mode not in POLICY_MODES:
+            raise ValueError(f"Unsupported policy_mode {policy_mode!r}.")
         torch, nn = _torch()
         torch.manual_seed(seed)
         hidden = hidden_dim or int(bc_policy.b1.shape[0])
@@ -181,8 +254,12 @@ class ResidualActorCriticPolicy:
         with torch.no_grad():
             actor[0].weight.copy_(torch.as_tensor(bc_policy.w1.T, dtype=torch.float64))
             actor[0].bias.copy_(torch.as_tensor(bc_policy.b1, dtype=torch.float64))
-            actor[2].weight.copy_(torch.as_tensor(bc_policy.w2.T, dtype=torch.float64))
-            actor[2].bias.copy_(torch.as_tensor(bc_policy.b2, dtype=torch.float64))
+            if policy_mode == "direct":
+                actor[2].weight.copy_(torch.as_tensor(bc_policy.w2.T, dtype=torch.float64))
+                actor[2].bias.copy_(torch.as_tensor(bc_policy.b2, dtype=torch.float64))
+            else:
+                actor[2].weight.zero_()
+                actor[2].bias.zero_()
             for module in critic:
                 if isinstance(module, nn.Linear):
                     nn.init.orthogonal_(module.weight, gain=np.sqrt(2.0))
@@ -198,6 +275,9 @@ class ResidualActorCriticPolicy:
             y_mean=torch.as_tensor(bc_policy.y_mean, dtype=torch.float64),
             y_std=torch.as_tensor(bc_policy.y_std, dtype=torch.float64),
             base_spec=bc_policy.base_spec,
+            policy_mode=policy_mode,
+            residual_alpha=residual_alpha,
+            correction_bound_scale=correction_bound_scale,
         )
 
     @property
@@ -208,8 +288,12 @@ class ResidualActorCriticPolicy:
         return (obs - self.x_mean.to(obs.device)) / self.x_std.to(obs.device)
 
     def raw_mean(self, obs: Any) -> Any:
-        y_norm = self.actor(self.normalize_obs(obs))
-        return y_norm * self.y_std.to(obs.device) + self.y_mean.to(obs.device)
+        actor_out = self.actor(self.normalize_obs(obs))
+        if self.policy_mode == "direct":
+            return actor_out * self.y_std.to(obs.device) + self.y_mean.to(obs.device)
+        if self.policy_mode == "bc_residual":
+            return actor_out
+        raise ValueError(f"Unsupported policy_mode {self.policy_mode!r}.")
 
     def value(self, obs: Any) -> Any:
         return self.critic(self.normalize_obs(obs)).squeeze(-1)
@@ -220,17 +304,38 @@ class ResidualActorCriticPolicy:
         residual_bounds = torch.as_tensor(self.base_spec.residual_bounds, dtype=raw.dtype, device=raw.device)
         return residual_bounds * torch.tanh(raw / bounds)
 
+    def bound_correction(self, raw: Any) -> Any:
+        torch, _ = _torch()
+        correction_bound = torch.as_tensor(
+            self.correction_bound_scale * self.base_spec.residual_bounds,
+            dtype=raw.dtype,
+            device=raw.device,
+        )
+        return correction_bound * torch.tanh(raw)
+
+    def final_action_from_raw(self, obs: Any, raw: Any, bc_action: Any | None = None) -> Any:
+        torch, _ = _torch()
+        if self.policy_mode == "direct":
+            return self.bound_raw_action(raw)
+        if self.policy_mode == "bc_residual":
+            if bc_action is None:
+                raise ValueError("bc_residual action composition requires bc_action.")
+            residual_bounds = torch.as_tensor(self.base_spec.residual_bounds, dtype=raw.dtype, device=raw.device)
+            correction = self.bound_correction(raw)
+            return torch.clamp(bc_action + self.residual_alpha * correction, -residual_bounds, residual_bounds)
+        raise ValueError(f"Unsupported policy_mode {self.policy_mode!r}.")
+
     def distribution(self, obs: Any) -> Any:
         torch, _ = _torch()
         mean = self.raw_mean(obs)
         std = torch.exp(self.log_std).expand_as(mean)
         return torch.distributions.Normal(mean, std)
 
-    def act(self, obs: Any, *, deterministic: bool = False) -> tuple[Any, Any, Any, Any]:
+    def act(self, obs: Any, *, deterministic: bool = False, bc_action: Any | None = None) -> tuple[Any, Any, Any, Any]:
         dist = self.distribution(obs)
         raw = dist.mean if deterministic else dist.rsample()
         log_prob = dist.log_prob(raw).sum(dim=-1)
-        bounded = self.bound_raw_action(raw)
+        bounded = self.final_action_from_raw(obs, raw, bc_action=bc_action)
         value = self.value(obs)
         return raw, bounded, log_prob, value
 
@@ -241,12 +346,15 @@ class ResidualActorCriticPolicy:
         value = self.value(obs)
         return log_prob, entropy, value
 
-    def deterministic_action_np(self, obs: np.ndarray) -> np.ndarray:
+    def deterministic_action_np(self, obs: np.ndarray, *, bc_action: np.ndarray | None = None) -> np.ndarray:
         torch, _ = _torch()
         with torch.no_grad():
             tensor = torch.as_tensor(np.asarray(obs, dtype=float)[None, :], dtype=torch.float64)
             raw = self.raw_mean(tensor)
-            return self.bound_raw_action(raw).cpu().numpy()[0]
+            bc_tensor = None
+            if bc_action is not None:
+                bc_tensor = torch.as_tensor(np.asarray(bc_action, dtype=float)[None, :], dtype=torch.float64)
+            return self.final_action_from_raw(tensor, raw, bc_action=bc_tensor).cpu().numpy()[0]
 
     def to_numpy_policy(self, *, metadata: dict[str, Any]) -> ResidualRRLPolicy:
         actor0 = self.actor[0]
@@ -286,6 +394,9 @@ def save_actor_critic_checkpoint(
             "y_mean": policy.y_mean.detach().cpu(),
             "y_std": policy.y_std.detach().cpu(),
             "base_stiffness_spec": policy.base_spec.to_metadata(),
+            "policy_mode": policy.policy_mode,
+            "residual_alpha": policy.residual_alpha,
+            "correction_bound_scale": policy.correction_bound_scale,
             "metadata": metadata,
         },
         path,
@@ -295,6 +406,7 @@ def save_actor_critic_checkpoint(
 __all__ = [
     "ResidualActorCriticPolicy",
     "ResidualRRLPolicy",
+    "POLICY_MODES",
     "save_actor_critic_checkpoint",
     "save_residual_rrl_policy",
 ]

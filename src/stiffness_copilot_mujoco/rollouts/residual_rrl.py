@@ -83,7 +83,7 @@ def run_residual_rrl_episode(
     trace_rows: list[dict[str, Any]] = []
     done = False
     while not done:
-        action = policy.predict_group_delta(obs)
+        action = policy.predict_group_delta(obs, bc_policy=bc_policy)
         obs, reward, done, info = env.step(action)
         row = dict(info)
         row["reward"] = float(reward)
