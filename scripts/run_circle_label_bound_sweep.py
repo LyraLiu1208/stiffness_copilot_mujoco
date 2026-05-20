@@ -119,17 +119,19 @@ def run_evaluation(
     return output_root / run_id
 
 
-def annotate_against_reference(row: dict, reference: dict | None) -> None:
+def annotate_against_reference(row: dict, reference: dict | None, *, is_reference: bool = False) -> None:
     metrics = row.get("residual_metrics")
     if metrics is None:
         return
     row["selection_score"] = pareto_score(metrics)
     if reference is None:
-        row["meets_success_baseline"] = True
-        row["meets_catastrophic_baseline"] = True
-        row["improves_p95"] = True
-        row["improves_p99"] = True
-        row["selection_pass"] = True
+        row["meets_success_baseline"] = bool(is_reference)
+        row["meets_catastrophic_baseline"] = bool(is_reference)
+        row["improves_p95"] = bool(is_reference)
+        row["improves_p99"] = bool(is_reference)
+        row["selection_pass"] = bool(is_reference)
+        if not is_reference:
+            row["selection_note"] = "reference metrics unavailable; selection fields are not comparable"
         return
     row["meets_success_baseline"] = float(metrics["success_rate"]) >= float(reference["success_rate"])
     row["meets_catastrophic_baseline"] = int(metrics["catastrophic_force_count"]) <= int(reference["catastrophic_force_count"])
@@ -209,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
             "training": train_result,
         }
         if args.evaluate:
-            run_id = f"{scene}_{difficulty}_{episodes}ep_{candidate.name}_pareto"
+            run_id = f"{scene}_{difficulty}_{episodes}ep_{args.preset}_{candidate.name}_pareto"
             try:
                 eval_dir = run_evaluation(
                     policy=output,
@@ -224,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
                 row["residual_metrics"] = aggregate["residual_bc"]
                 if candidate.name == reference_candidate:
                     reference_metrics = aggregate["residual_bc"]
-                    annotate_against_reference(row, None)
+                    annotate_against_reference(row, None, is_reference=True)
                 else:
                     annotate_against_reference(row, reference_metrics)
             except subprocess.CalledProcessError as exc:
