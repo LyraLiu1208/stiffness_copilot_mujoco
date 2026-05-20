@@ -31,22 +31,38 @@ from stiffness_copilot_mujoco.scenes import get_scene_spec, scene_names  # noqa:
 DEFAULT_OUTPUT_ROOT = ROOT / "artifacts" / "evaluations" / "residual_bc_pareto"
 
 
-def aggregate(rows: list) -> dict[str, dict[str, float | int]]:
-    result: dict[str, dict[str, float | int]] = {}
+def aggregate(
+    rows: list,
+    *,
+    catastrophic_force_threshold: float,
+    low_force_success_threshold: float,
+) -> dict[str, dict[str, float | int | list[int]]]:
+    result: dict[str, dict[str, float | int | list[int]]] = {}
     for name in ("low", "high", "mid_high_base", "residual_bc"):
         selected = [row for row in rows if row.baseline == name]
         if not selected:
             continue
+        max_forces = np.array([row.max_normal_force for row in selected], dtype=float)
+        success = np.array([row.completion_like for row in selected], dtype=bool)
         result[name] = {
             "episodes": len(selected),
-            "success_rate": float(np.mean([row.completion_like for row in selected])),
+            "success_rate": float(np.mean(success)),
+            "failure_count": int(np.sum(~success)),
             "contact_count": int(sum(int(row.contact_detected) for row in selected)),
             "mean_final_depth": float(np.mean([row.final_depth for row in selected])),
             "mean_final_lateral_error": float(np.mean([row.final_lateral_error for row in selected])),
-            "mean_max_normal_force": float(np.mean([row.max_normal_force for row in selected])),
-            "max_max_normal_force": float(np.max([row.max_normal_force for row in selected])),
+            "mean_max_normal_force": float(np.mean(max_forces)),
+            "p95_max_normal_force": float(np.percentile(max_forces, 95.0)),
+            "p99_max_normal_force": float(np.percentile(max_forces, 99.0)),
+            "max_max_normal_force": float(np.max(max_forces)),
+            "catastrophic_force_count": int(np.sum(max_forces >= catastrophic_force_threshold)),
+            "success_with_low_force_rate": float(np.mean(success & (max_forces <= low_force_success_threshold))),
             "mean_contact_force_contact_only": float(np.mean([row.mean_normal_force_contact for row in selected])),
             "mean_torque_saturation_count": float(np.mean([row.torque_saturation_count for row in selected])),
+            "worst_episode_ids": [
+                int(row.episode_id)
+                for row in sorted(selected, key=lambda item: float(item.max_normal_force), reverse=True)[:5]
+            ],
         }
         if name == "residual_bc":
             result[name]["mean_delta_norm"] = float(np.mean([row.mean_delta_norm for row in selected]))
@@ -54,12 +70,38 @@ def aggregate(rows: list) -> dict[str, dict[str, float | int]]:
     return result
 
 
-def write_pareto_csv(path: Path, agg: dict[str, dict[str, float | int]]) -> None:
+def worst_episode_rows(rows: list, *, top_k: int = 5) -> dict[str, list[dict[str, object]]]:
+    result: dict[str, list[dict[str, object]]] = {}
+    for name in ("low", "high", "mid_high_base", "residual_bc"):
+        selected = [row for row in rows if row.baseline == name]
+        selected = sorted(selected, key=lambda item: float(item.max_normal_force), reverse=True)[:top_k]
+        result[name] = [
+            {
+                "episode_id": int(row.episode_id),
+                "success": bool(row.completion_like),
+                "max_normal_force": float(row.max_normal_force),
+                "mean_normal_force_contact": float(row.mean_normal_force_contact),
+                "final_depth": float(row.final_depth),
+                "final_lateral_error": float(row.final_lateral_error),
+                "torque_saturation_count": int(row.torque_saturation_count),
+                "perturbation": row.perturbation,
+            }
+            for row in selected
+        ]
+    return result
+
+
+def write_pareto_csv(path: Path, agg: dict[str, dict[str, float | int | list[int]]]) -> None:
     fields = [
         "baseline",
         "success_rate",
+        "failure_count",
         "mean_max_normal_force",
+        "p95_max_normal_force",
+        "p99_max_normal_force",
         "max_max_normal_force",
+        "catastrophic_force_count",
+        "success_with_low_force_rate",
         "mean_contact_force_contact_only",
         "mean_torque_saturation_count",
         "mean_delta_norm",
@@ -75,7 +117,7 @@ def write_pareto_csv(path: Path, agg: dict[str, dict[str, float | int]]) -> None
             writer.writerow(row)
 
 
-def write_pareto_plot(path: Path, agg: dict[str, dict[str, float | int]]) -> None:
+def write_pareto_plot(path: Path, agg: dict[str, dict[str, float | int | list[int]]]) -> None:
     labels = [name for name in ("low", "high", "mid_high_base", "residual_bc") if name in agg]
     xs = [float(agg[name]["success_rate"]) for name in labels]
     ys = [float(agg[name]["mean_max_normal_force"]) for name in labels]
@@ -105,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gain-config", type=Path, default=ROOT / "configs" / "controllers" / "fixed_impedance.yaml")
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--run-id", type=str, default=None)
+    parser.add_argument("--catastrophic-force-threshold", type=float, default=1000.0)
+    parser.add_argument("--low-force-success-threshold", type=float, default=200.0)
     args = parser.parse_args(argv)
 
     spec = get_scene_spec(args.scene)
@@ -157,11 +201,19 @@ def main(argv: list[str] | None = None) -> int:
             f"base_force={base.max_normal_force:.3f} residual_force={residual.max_normal_force:.3f}"
         )
 
-    agg = aggregate(rows)
+    agg = aggregate(
+        rows,
+        catastrophic_force_threshold=args.catastrophic_force_threshold,
+        low_force_success_threshold=args.low_force_success_threshold,
+    )
     with (output_dir / "summary.jsonl").open("w", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row.to_dict(), sort_keys=True) + "\n")
     (output_dir / "aggregate.json").write_text(json.dumps(agg, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (output_dir / "worst_episodes.json").write_text(
+        json.dumps(worst_episode_rows(rows), indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
     write_pareto_csv(output_dir / "pareto.csv", agg)
     write_pareto_plot(output_dir / "pareto_success_vs_force.png", agg)
     (output_dir / "run_config.json").write_text(
@@ -174,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
                 "seed": args.seed,
                 "policy": str(args.policy),
                 "gain_config": str(args.gain_config),
+                "catastrophic_force_threshold": args.catastrophic_force_threshold,
+                "low_force_success_threshold": args.low_force_success_threshold,
             },
             indent=2,
             sort_keys=True,
