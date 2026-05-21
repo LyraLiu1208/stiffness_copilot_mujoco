@@ -200,11 +200,18 @@ def _aligned_episode_rows(
     return rows
 
 
-def _window(rows: list[dict[str, Any]], *, center_step: int | None, lookback_steps: int, include_post_steps: int) -> list[dict[str, Any]]:
+def _window(
+    rows: list[dict[str, Any]],
+    *,
+    center_step: int | None,
+    lookback_steps: int,
+    include_post_steps: int,
+    include_center: bool = True,
+) -> list[dict[str, Any]]:
     if center_step is None:
         return []
     start = center_step - lookback_steps
-    stop = center_step + include_post_steps
+    stop = center_step + include_post_steps if include_center else center_step - 1
     return [row for row in rows if start <= int(row["step"]) <= stop]
 
 
@@ -241,9 +248,21 @@ def _episode_summary(
     bc_max_step = _max_force_step(_trace(bc_summary))
     rrl_center = rrl_spike_step if rrl_spike_step is not None else rrl_max_step
     bc_center = bc_spike_step if bc_spike_step is not None else bc_max_step
-    rrl_pre = _window(aligned_rows, center_step=rrl_center, lookback_steps=lookback_steps, include_post_steps=0)
+    rrl_pre = _window(
+        aligned_rows,
+        center_step=rrl_center,
+        lookback_steps=lookback_steps,
+        include_post_steps=0,
+        include_center=False,
+    )
     rrl_around = _window(aligned_rows, center_step=rrl_center, lookback_steps=lookback_steps, include_post_steps=include_post_steps)
-    bc_pre = _window(aligned_rows, center_step=bc_center, lookback_steps=lookback_steps, include_post_steps=0)
+    bc_pre = _window(
+        aligned_rows,
+        center_step=bc_center,
+        lookback_steps=lookback_steps,
+        include_post_steps=0,
+        include_center=False,
+    )
     return {
         "episode_id": episode_id,
         "bc_success": bool(bc_summary.get("completion_like", False)),
