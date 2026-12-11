@@ -9,6 +9,14 @@ visual:
   statistic_center: [0.45, 0.0, 0.45]
   statistic_extent: 1.1
 
+vision:
+  eye_in_hand_camera:
+    name: eye_in_hand_rgb
+    pos: [0.075, 0.09, 0.1]
+    forward: [0.40, 0.0, -0.916515138991168]
+    up: [0.916515138991168, 0.0, 0.4]
+    fovy: 55.0
+
 table:
   pos: [0.52, 0.0, 0.18]
   size: [0.38, 0.32, 0.03]

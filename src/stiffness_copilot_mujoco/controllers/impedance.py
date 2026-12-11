@@ -12,6 +12,14 @@ from stiffness_copilot_mujoco.panda_control import PandaArmIds, arm_qpos, arm_qv
 from stiffness_copilot_mujoco.pose_math import orientation_error, site_rotation
 
 
+TRACK_A_BASELINE_CONTROLLER_PROFILE = "mid_high_baseline"
+TRACK_A_DATA_COLLECTION_CONTROLLER_PROFILE = "track_a_c600"
+TRACK_A_CONTROLLER_PROFILE_ALIASES = {
+    "mid_high": TRACK_A_BASELINE_CONTROLLER_PROFILE,
+    "mid_high_base": TRACK_A_BASELINE_CONTROLLER_PROFILE,
+}
+
+
 @dataclass(frozen=True)
 class TaskSpaceImpedanceGains:
     """Fixed OSC gains for Panda peg_tip control.
@@ -91,10 +99,13 @@ def load_task_space_impedance_gains(config_path: Path, profile: str | None = Non
     profiles = config.get("profiles", {})
     if not isinstance(profiles, dict) or not profiles:
         raise ValueError(f"No gain profiles found in {config_path}.")
-    selected = profile or str(config.get("default_profile", "nominal"))
-    if selected not in profiles:
-        raise KeyError(f"Unknown impedance gain profile {selected!r}. Available: {', '.join(sorted(profiles))}")
-    return selected, gains_from_mapping(profiles[selected])
+    requested = profile or str(config.get("default_profile", "nominal"))
+    selected = TRACK_A_CONTROLLER_PROFILE_ALIASES.get(requested, requested)
+    if selected in profiles:
+        return selected, gains_from_mapping(profiles[selected])
+    if requested in profiles:
+        return requested, gains_from_mapping(profiles[requested])
+    raise KeyError(f"Unknown impedance gain profile {requested!r}. Available: {', '.join(sorted(profiles))}")
 
 
 def _arm_inverse_mass_matrix(model: mujoco.MjModel, data: mujoco.MjData, ids: PandaArmIds) -> np.ndarray:

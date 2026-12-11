@@ -9,7 +9,7 @@ import numpy as np
 
 from stiffness_copilot_mujoco.controllers.impedance import load_task_space_impedance_gains
 from stiffness_copilot_mujoco.learning.residual_stiffness import ResidualSPDStiffnessPolicy
-from stiffness_copilot_mujoco.robustness import get_difficulty_preset, sample_robustness_perturbations
+from stiffness_copilot_mujoco.robustness import RobustnessPreset, get_robustness_preset, sample_robustness_perturbations
 from stiffness_copilot_mujoco.rollouts.fixed_impedance import EpisodeSummary, RolloutConfig, run_fixed_stiffness_episode
 from stiffness_copilot_mujoco.rollouts.residual_bc import ResidualBCEpisodeSummary, run_residual_bc_episode
 from stiffness_copilot_mujoco.scenes import get_scene_spec
@@ -25,6 +25,39 @@ class ResidualBCEvaluationResult:
     output_dir: Path
     summaries: tuple[EpisodeSummary, ...]
     aggregate: dict[str, dict[str, float | int]]
+
+
+@dataclass(frozen=True)
+class TracedFixedEpisodeSummary(EpisodeSummary):
+    full_trace: tuple[dict[str, float | int | str | bool], ...]
+
+    def to_dict(self) -> dict[str, object]:
+        result = super().to_dict()
+        result["full_trace"] = list(self.full_trace)
+        return result
+
+
+def _passive_trace_row(step: int, phase: str, metrics: dict[str, object]) -> dict[str, float | int | str | bool]:
+    return {
+        "step": int(step),
+        "phase": str(phase),
+        "depth": float(metrics.get("depth", 0.0)),
+        "lateral_error": float(metrics.get("lateral_error", 0.0)),
+        "contact": bool(metrics.get("in_contact", False)),
+        "normal_force": float(metrics.get("normal_force", 0.0)),
+        "torque_saturated": bool(metrics.get("torque_saturated", False)),
+    }
+
+
+def _run_fixed_stiffness_episode_with_trace(**kwargs: object) -> TracedFixedEpisodeSummary:
+    trace: list[dict[str, float | int | str | bool]] = []
+
+    def callback(step: int, phase: str, _model: object, _data: object, metrics: dict[str, object]) -> None:
+        # Strictly passive: only copy already-computed scalar metrics for shared-protocol reporting.
+        trace.append(_passive_trace_row(step, phase, metrics))
+
+    summary = run_fixed_stiffness_episode(step_callback=callback, **kwargs)
+    return TracedFixedEpisodeSummary(**summary.__dict__, full_trace=tuple(trace))
 
 
 def aggregate_residual_summaries(summaries: list[EpisodeSummary]) -> dict[str, dict[str, float | int]]:
@@ -86,23 +119,30 @@ def evaluate_residual_bc(
     output_root: Path = DEFAULT_OUTPUT_ROOT,
     run_id: str | None = None,
     include_base: bool = True,
-    difficulty: str = "easy",
+    robustness_preset: RobustnessPreset | None = None,
 ) -> ResidualBCEvaluationResult:
     spec = get_scene_spec(scene)
     profile = base_profile or spec.base_profile
     _, gains = load_task_space_impedance_gains(gain_config, profile)
     config = RolloutConfig(config_path=spec.config_path, gain_config_path=gain_config)
     policy = ResidualSPDStiffnessPolicy.load(policy_path)
-    output_dir = output_root / (run_id or f"{scene}_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    preset = robustness_preset or get_robustness_preset(scene)
+    output_dir = output_root / (
+        run_id or f"{preset.setting_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    )
     output_dir.mkdir(parents=True, exist_ok=False)
-    preset = get_difficulty_preset(scene, difficulty)
-    perturbations = sample_robustness_perturbations(scene=scene, difficulty=difficulty, episodes=episodes, seed=seed)
+    perturbations = sample_robustness_perturbations(
+        scene=scene,
+        episodes=episodes,
+        seed=seed,
+        preset=preset,
+    )
     xy = np.zeros(2, dtype=float)
     summaries: list[EpisodeSummary] = []
     for episode_id, perturbation in enumerate(perturbations):
         if include_base:
-            base = run_fixed_stiffness_episode(
-                baseline="base",  # type: ignore[arg-type]
+            base = _run_fixed_stiffness_episode_with_trace(
+                baseline="base",
                 seed=seed,
                 xy_offset=xy,
                 config=config,
@@ -150,9 +190,9 @@ def evaluate_residual_bc(
                 "base_profile": profile,
                 "gain_config": str(gain_config),
                 "include_base": include_base,
-                "difficulty": difficulty,
-                "difficulty_preset": preset.to_metadata(),
-                "randomization": "difficulty_preset",
+                "setting_id": preset.setting_id,
+                "robustness_preset": preset.to_metadata(),
+                "randomization": "robustness_preset",
             },
             indent=2,
             sort_keys=True,

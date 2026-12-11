@@ -101,17 +101,36 @@ def train_residual_bc(
     output: Path,
     *,
     epochs: int = 80,
-    hidden_dim: int = 64,
+    hidden_dim: int | None = None,
+    hidden_dims: tuple[int, ...] | list[int] | None = None,
     lr: float = 0.01,
     seed: int = 0,
+    validation_patience: int | None = None,
     loss: str = "mse",
     huber_delta: float = 1.0,
     contact_weight: float = 0.0,
     force_weight: float = 0.0,
     insert_weight: float = 0.0,
     free_delta_penalty: float = 0.0,
+    failure_episode_weight: float = 1.0,
+    label_gate_path: Path | None = None,
 ) -> dict:
     metadata = validate_residual_dataset(dataset)
+    if hidden_dims is None:
+        hidden_dims = (hidden_dim if hidden_dim is not None else 64,)
+    hidden_dims = tuple(int(value) for value in hidden_dims)
+    if not hidden_dims or any(value <= 0 for value in hidden_dims):
+        raise ValueError("hidden_dims must contain positive layer widths.")
+    if failure_episode_weight < 1.0:
+        raise ValueError("failure_episode_weight must be >= 1.0.")
+    if metadata.get("setting_id") == "circle_calibrated_v1":
+        if label_gate_path is None:
+            raise ValueError("circle_calibrated_v1 training requires a passing --label-gate JSON.")
+        gate = json.loads(label_gate_path.read_text(encoding="utf-8"))
+        if not gate.get("training_allowed", False):
+            raise ValueError(f"Label gate does not allow training: {gate.get('disposition')}")
+        if Path(str(gate.get("dataset"))).resolve() != dataset.resolve():
+            raise ValueError("Label gate dataset does not match the requested training dataset.")
     rng = np.random.default_rng(seed)
     with np.load(dataset, allow_pickle=False) as data:
         x = data["task_state"].astype(np.float64)
@@ -120,11 +139,21 @@ def train_residual_bc(
         contact_state = data["contact_state"].astype(np.float64)
         contact_force_world = data["contact_force_world"].astype(np.float64)
         action = data["action"].astype(np.float64)
+        if "train_episode_ids" in data and "val_episode_ids" in data:
+            train_episodes = data["train_episode_ids"].astype(np.int64)
+            val_episodes = data["val_episode_ids"].astype(np.int64)
+        else:
+            episodes = rng.permutation(np.unique(episode_id))
+            split = max(1, int(0.8 * len(episodes)))
+            train_episodes = episodes[:split]
+            val_episodes = episodes[split:] if split < len(episodes) else episodes[:1]
+        episode_outcomes = None
+        if "episode_summary_id" in data and "episode_success" in data:
+            episode_outcomes = {
+                int(ep): bool(success)
+                for ep, success in zip(data["episode_summary_id"], data["episode_success"], strict=True)
+            }
 
-    episodes = rng.permutation(np.unique(episode_id))
-    split = max(1, int(0.8 * len(episodes)))
-    train_episodes = episodes[:split]
-    val_episodes = episodes[split:] if split < len(episodes) else episodes[:1]
     train_idx = np.flatnonzero(np.isin(episode_id, train_episodes))
     val_idx = np.flatnonzero(np.isin(episode_id, val_episodes))
     x_train_raw, y_train_raw = x[train_idx], y[train_idx]
@@ -149,6 +178,11 @@ def train_residual_bc(
         force_weight=force_weight,
         insert_weight=insert_weight,
     )
+    if failure_episode_weight > 1.0:
+        if episode_outcomes is None:
+            raise ValueError("Failure-aware weighting requires true episode outcomes in the dataset.")
+        failure_mask = np.asarray([not episode_outcomes[int(ep)] for ep in episode_id[train_idx]], dtype=bool)
+        train_weight = train_weight * np.where(failure_mask, float(failure_episode_weight), 1.0)
 
     x_train, x_mean, x_std = _standardize(x_train_raw, x_train_raw)
     x_val = (x_val_raw - x_mean) / x_std
@@ -157,22 +191,34 @@ def train_residual_bc(
 
     input_dim = x_train.shape[1]
     output_dim = y_train.shape[1]
-    w1 = rng.normal(0.0, np.sqrt(2.0 / input_dim), size=(input_dim, hidden_dim))
-    b1 = np.zeros(hidden_dim, dtype=float)
-    w2 = rng.normal(0.0, np.sqrt(2.0 / hidden_dim), size=(hidden_dim, output_dim))
-    b2 = np.zeros(output_dim, dtype=float)
-    moments = {name: np.zeros_like(value) for name, value in {"w1": w1, "b1": b1, "w2": w2, "b2": b2}.items()}
-    velocities = {name: np.zeros_like(value) for name, value in {"w1": w1, "b1": b1, "w2": w2, "b2": b2}.items()}
-    params = {"w1": w1, "b1": b1, "w2": w2, "b2": b2}
+    layer_dims = (input_dim, *hidden_dims, output_dim)
+    weights = [
+        rng.normal(0.0, np.sqrt(2.0 / layer_dims[idx]), size=(layer_dims[idx], layer_dims[idx + 1]))
+        for idx in range(len(layer_dims) - 1)
+    ]
+    biases = [np.zeros(layer_dims[idx + 1], dtype=float) for idx in range(len(layer_dims) - 1)]
+    moments_w = [np.zeros_like(value) for value in weights]
+    moments_b = [np.zeros_like(value) for value in biases]
+    velocities_w = [np.zeros_like(value) for value in weights]
+    velocities_b = [np.zeros_like(value) for value in biases]
     beta1, beta2, eps = 0.9, 0.999, 1e-8
 
-    def forward(xv: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        hidden = np.maximum(0.0, xv @ w1 + b1)
-        return hidden, hidden @ w2 + b2
+    def forward(xv: np.ndarray) -> tuple[list[np.ndarray], np.ndarray]:
+        activations = [xv]
+        value = xv
+        for weight, bias in zip(weights[:-1], biases[:-1], strict=True):
+            value = np.maximum(0.0, value @ weight + bias)
+            activations.append(value)
+        return activations, value @ weights[-1] + biases[-1]
 
     history = []
+    best_val_loss = float("inf")
+    best_epoch = 0
+    best_weights = [value.copy() for value in weights]
+    best_biases = [value.copy() for value in biases]
+    epochs_without_improvement = 0
     for epoch in range(1, epochs + 1):
-        hidden, pred = forward(x_train)
+        activations, pred = forward(x_train)
         train_loss, grad_pred = _loss_and_grad(
             pred,
             y_train,
@@ -184,18 +230,26 @@ def train_residual_bc(
             free_mask=~train_contact,
             free_delta_penalty=free_delta_penalty,
         )
-        grad_w2 = hidden.T @ grad_pred
-        grad_b2 = grad_pred.sum(axis=0)
-        grad_hidden = grad_pred @ w2.T
-        grad_hidden[hidden <= 0.0] = 0.0
-        grad_w1 = x_train.T @ grad_hidden
-        grad_b1 = grad_hidden.sum(axis=0)
-        for grad, name in ((grad_w1, "w1"), (grad_b1, "b1"), (grad_w2, "w2"), (grad_b2, "b2")):
-            moments[name][:] = beta1 * moments[name] + (1.0 - beta1) * grad
-            velocities[name][:] = beta2 * velocities[name] + (1.0 - beta2) * (grad**2)
-            mhat = moments[name] / (1.0 - beta1**epoch)
-            vhat = velocities[name] / (1.0 - beta2**epoch)
-            params[name][:] -= lr * mhat / (np.sqrt(vhat) + eps)
+        grad_weights = [np.zeros_like(value) for value in weights]
+        grad_biases = [np.zeros_like(value) for value in biases]
+        grad_value = grad_pred
+        for layer_idx in range(len(weights) - 1, -1, -1):
+            grad_weights[layer_idx] = activations[layer_idx].T @ grad_value
+            grad_biases[layer_idx] = grad_value.sum(axis=0)
+            if layer_idx > 0:
+                grad_value = grad_value @ weights[layer_idx].T
+                grad_value[activations[layer_idx] <= 0.0] = 0.0
+        for idx in range(len(weights)):
+            moments_w[idx][:] = beta1 * moments_w[idx] + (1.0 - beta1) * grad_weights[idx]
+            velocities_w[idx][:] = beta2 * velocities_w[idx] + (1.0 - beta2) * (grad_weights[idx] ** 2)
+            moments_b[idx][:] = beta1 * moments_b[idx] + (1.0 - beta1) * grad_biases[idx]
+            velocities_b[idx][:] = beta2 * velocities_b[idx] + (1.0 - beta2) * (grad_biases[idx] ** 2)
+            weights[idx][:] -= lr * (moments_w[idx] / (1.0 - beta1**epoch)) / (
+                np.sqrt(velocities_w[idx] / (1.0 - beta2**epoch)) + eps
+            )
+            biases[idx][:] -= lr * (moments_b[idx] / (1.0 - beta1**epoch)) / (
+                np.sqrt(velocities_b[idx] / (1.0 - beta2**epoch)) + eps
+            )
         _, val_pred = forward(x_val)
         val_loss, _ = _loss_and_grad(
             val_pred,
@@ -209,20 +263,39 @@ def train_residual_bc(
             free_delta_penalty=free_delta_penalty,
         )
         history.append((epoch, train_loss, val_loss))
+        if val_loss < best_val_loss - 1e-12:
+            best_val_loss = val_loss
+            best_epoch = epoch
+            best_weights = [value.copy() for value in weights]
+            best_biases = [value.copy() for value in biases]
+            epochs_without_improvement = 0
+        else:
+            epochs_without_improvement += 1
         if epoch == 1 or epoch == epochs or epoch % max(1, epochs // 5) == 0:
             print(f"epoch={epoch} train_loss={train_loss:.6f} val_loss={val_loss:.6f}")
+        if validation_patience is not None and epochs_without_improvement >= validation_patience:
+            print(f"early_stop epoch={epoch} best_epoch={best_epoch} best_val_loss={best_val_loss:.6f}")
+            break
+
+    weights = best_weights
+    biases = best_biases
 
     base_spec = BaseStiffnessSpec.from_metadata(metadata["base_stiffness_spec"])
     train_metadata = {
-        "schema_version": "residual_bc_policy_v1",
+        "schema_version": "residual_bc_policy_v2",
+        "architecture_schema_version": 2,
         "dataset": str(dataset),
         "scene": metadata["scene"],
-        "difficulty": metadata.get("difficulty", "unknown"),
+        "setting_id": metadata.get("setting_id") or metadata.get("difficulty", "unknown"),
         "base_profile": metadata["base_profile"],
         "input_dim": int(input_dim),
         "target_dim": int(output_dim),
-        "epochs": epochs,
-        "hidden_dim": hidden_dim,
+        "max_epochs": epochs,
+        "epochs_completed": len(history),
+        "validation_patience": validation_patience,
+        "best_epoch": best_epoch,
+        "best_validation_loss": best_val_loss,
+        "hidden_dims": list(hidden_dims),
         "lr": lr,
         "seed": seed,
         "loss": loss,
@@ -231,13 +304,15 @@ def train_residual_bc(
         "force_weight": force_weight,
         "insert_weight": insert_weight,
         "free_delta_penalty": free_delta_penalty,
+        "failure_episode_weight": failure_episode_weight,
+        "train_episode_ids": train_episodes.tolist(),
+        "val_episode_ids": val_episodes.tolist(),
+        "label_gate": str(label_gate_path) if label_gate_path is not None else None,
     }
     save_residual_policy(
         output,
-        w1=w1,
-        b1=b1,
-        w2=w2,
-        b2=b2,
+        weights=weights,
+        biases=biases,
         x_mean=x_mean,
         x_std=x_std,
         y_mean=y_mean,
@@ -257,11 +332,15 @@ def train_residual_bc(
         "initial_train_loss": history[0][1],
         "final_train_loss": history[-1][1],
         "final_val_loss": history[-1][2],
+        "best_epoch": best_epoch,
+        "best_val_loss": best_val_loss,
+        "hidden_dims": list(hidden_dims),
         "loss": loss,
         "contact_weight": contact_weight,
         "force_weight": force_weight,
         "insert_weight": insert_weight,
         "free_delta_penalty": free_delta_penalty,
+        "failure_episode_weight": failure_episode_weight,
     }
     print(json.dumps(result, indent=2, sort_keys=True))
     if not np.isfinite(history[-1][1]) or history[-1][1] > history[0][1]:

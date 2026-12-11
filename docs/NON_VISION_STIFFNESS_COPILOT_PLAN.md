@@ -1,5 +1,10 @@
 # Non-Vision Stiffness Copilot Plan
 
+> Historical design note. The active Track A implementation has since moved
+> from direct full-SPD prediction to a shared-lateral residual policy. For the
+> current paper-alignment status and the item-by-item correction order, see
+> `Notes/thesis/stiffness_copilot_method_alignment_audit.md`.
+
 This project follows the Stiffness Copilot method, but the first implementation target is a non-vision peg-in-hole system. The goal is to reproduce the stiffness inference, complementary robot stiffness construction, supervised stiffness policy, and deployment loop before adding wrist-camera perception.
 
 ## Scope

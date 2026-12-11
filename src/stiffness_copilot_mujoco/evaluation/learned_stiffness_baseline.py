@@ -122,7 +122,7 @@ def evaluate_learned_stiffness_baseline(
         if include_fixed:
             for baseline in ("low", "high"):
                 summary = run_fixed_stiffness_episode(
-                    baseline=baseline,  # type: ignore[arg-type]
+                    baseline=baseline,
                     seed=seed,
                     xy_offset=centered_command,
                     config=rollout_config,

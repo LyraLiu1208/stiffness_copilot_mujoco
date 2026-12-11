@@ -1,0 +1,65 @@
+{
+  "reason": "Track A vision cleanup: keep the controller-consistent circle mainline, archive legacy Track A / residual RL / diagnostic outputs, and preserve the new circle result tree.",
+  "will_delete": [],
+  "will_keep": [
+    {
+      "path": "artifacts/track_a_controller_consistent/track_a_c600/",
+      "reason": "Current circle main result and canonical controller-consistent pipeline output."
+    },
+    {
+      "path": "configs/track_a_controllers.yaml",
+      "reason": "Active fixed controller registry."
+    },
+    {
+      "path": "configs/track_a_scenarios.yaml",
+      "reason": "Active scenario registry with circle completed and polygon/star pending."
+    },
+    {
+      "path": "notes/thesis/track_a_circle_c600_main_result.md",
+      "reason": "Formalization of the current circle main result."
+    }
+  ],
+  "will_archive": [
+    {
+      "path": "artifacts/datasets/track_a_depth_semantics_working_v1/",
+      "reason": "Legacy dataset tree replaced by the controller-consistent canonical dataset under the main result tree."
+    },
+    {
+      "path": "artifacts/models/vision_residual_bc/track_a_depth_semantics_working_v1_80ep.npz",
+      "reason": "Legacy stand-alone model artifact superseded by the controller-consistent model tree."
+    },
+    {
+      "path": "artifacts/models/vision_residual_bc/track_a_depth_semantics_working_v2_80ep.npz",
+      "reason": "Legacy stand-alone model artifact superseded by the controller-consistent model tree."
+    },
+    {
+      "path": "artifacts/evaluations/track_a_paired_screening_v2/",
+      "reason": "Legacy stand-alone paired outputs superseded by the controller-consistent pipeline output."
+    },
+    {
+      "path": "artifacts/evaluations/track_a_controller_sweep/",
+      "reason": "Legacy sweep intermediate outputs superseded by the final controller-consistent result."
+    },
+    {
+      "path": "artifacts/evaluations/track_a_controller_sweep_high_stiffness/",
+      "reason": "Legacy sweep intermediate outputs superseded by the final controller-consistent result."
+    },
+    {
+      "path": "artifacts/evaluations/track_a_controller_confirmation/",
+      "reason": "Legacy confirmation intermediate outputs superseded by the final controller-consistent result."
+    },
+    {
+      "path": "artifacts/evaluations/track_a_controller_confirmation_c650/",
+      "reason": "Legacy confirmation intermediate outputs superseded by the final controller-consistent result."
+    },
+    {
+      "path": "configs/track_a_working_config.json",
+      "reason": "Deprecated working config replaced by the controller and scenario registries."
+    },
+    {
+      "path": "scripts/archive/",
+      "reason": "Legacy Track A / residual RL / diagnostic entry scripts moved out of the active top-level script namespace."
+    }
+  ],
+  "manual_review_required": []
+}

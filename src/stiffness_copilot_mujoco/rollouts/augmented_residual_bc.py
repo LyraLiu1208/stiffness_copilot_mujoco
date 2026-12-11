@@ -7,7 +7,13 @@ import mujoco
 import numpy as np
 
 from stiffness_copilot_mujoco.contact.state import ContactQuery, extract_contact_state
-from stiffness_copilot_mujoco.controllers.impedance import load_task_space_impedance_gains, task_space_impedance_torque
+from stiffness_copilot_mujoco.controllers.impedance import (
+    TRACK_A_BASELINE_CONTROLLER_PROFILE,
+    load_task_space_impedance_gains,
+    task_space_impedance_torque,
+)
+from stiffness_copilot_mujoco.controllers.stiffness_command_smoothing import disabled_smoothing_summary_fields
+from stiffness_copilot_mujoco.evaluation.force_metrics import ForceMetricThresholds
 from stiffness_copilot_mujoco.franka_viewer import load_model
 from stiffness_copilot_mujoco.learning.augmented_residual_stiffness import (
     AugmentedObservationBuilder,
@@ -42,7 +48,7 @@ from stiffness_copilot_mujoco.rollouts.fixed_impedance import (
 from stiffness_copilot_mujoco.sim.ids import peg_hole_ids
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AugmentedResidualBCEpisodeSummary(EpisodeSummary):
     bc_policy_path: str
     augmented_policy_path: str
@@ -90,12 +96,14 @@ def run_augmented_residual_bc_episode(
     xy_offset: np.ndarray,
     config: RolloutConfig = RolloutConfig(),
     episode_id: int = 0,
-    base_profile: str = "mid_high",
+    base_profile: str = TRACK_A_BASELINE_CONTROLLER_PROFILE,
     perturbation: RolloutPerturbation | None = None,
 ) -> AugmentedResidualBCEpisodeSummary:
     scene_path, scene_config = scene_for_rollout(config.config_path, perturbation)
-    model = load_model(scene_path)
-    cleanup_runtime_scene(scene_path)
+    try:
+        model = load_model(scene_path)
+    finally:
+        cleanup_runtime_scene(scene_path)
     data = mujoco.MjData(model)
     reset_from_config(model, data, scene_config)
     geometry = geometry_from_config(scene_config)
@@ -108,7 +116,7 @@ def run_augmented_residual_bc_episode(
     base_profile = loaded_profile
     xy = np.asarray(xy_offset, dtype=float)
     builder = AugmentedObservationBuilder(
-        task_state_dim=int(policy.metadata.get("source_task_state_dim", 8)),
+        task_state_dim=int(policy.metadata.get("source_task_state_dim", 6)),
         residual_dim=len(policy.base_spec.active_groups),
         history_steps=policy.history_steps,
     )
@@ -219,6 +227,7 @@ def run_augmented_residual_bc_episode(
     final_lateral = lateral_error(data, task_ids)
     mean_normal_force_contact = normal_force_sum / normal_force_count if normal_force_count else 0.0
     completion_like = bool(final_depth >= 0.95 * config.insert_depth and final_lateral <= geometry.radial_clearance)
+    low_force_success = bool(final_depth >= 0.95 * config.insert_depth and max_normal_force <= ForceMetricThresholds().low_force_success_threshold)
     group_array = np.vstack(group_deltas)
     theta_delta_array = np.vstack(theta_deltas)
     theta_array = np.vstack(theta_values)
@@ -246,7 +255,10 @@ def run_augmented_residual_bc_episode(
         max_abs_commanded_torque=max_abs_torque,
         torque_saturation_count=torque_saturation_count,
         depth_progress_after_contact=final_depth - depth_at_contact if contact_detected else 0.0,
+        depth_reached=bool(final_depth >= 0.95 * config.insert_depth),
+        low_force_success=low_force_success,
         completion_like=completion_like,
+        **disabled_smoothing_summary_fields(),
         perturbation=perturbation.to_dict() if perturbation is not None else None,
         bc_policy_path=str(bc_policy_path),
         augmented_policy_path=str(policy_path),

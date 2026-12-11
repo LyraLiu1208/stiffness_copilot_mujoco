@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from stiffness_copilot_mujoco.evaluation.augmented_residual_bc import evaluate_augmented_residual_bc  # noqa: E402
+from stiffness_copilot_mujoco.scenes import scene_names  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Evaluate augmented residual BC policy against fixed and residual BC baselines.")
+    parser.add_argument("--scene", choices=scene_names(), required=True)
+    parser.add_argument("--bc-policy", type=Path, required=True)
+    parser.add_argument("--augmented-policy", type=Path, required=True)
+    parser.add_argument("--episodes", type=int, default=50)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--gain-config", type=Path, default=ROOT / "configs" / "controllers" / "fixed_impedance.yaml")
+    parser.add_argument("--output-root", type=Path, default=None)
+    parser.add_argument("--run-id", type=str, default=None)
+    parser.add_argument("--catastrophic-force-threshold", type=float, default=1000.0)
+    parser.add_argument("--low-force-success-threshold", type=float, default=200.0)
+    parser.add_argument("--max-steps", type=int, default=None, help="Optional MuJoCo step cap for smoke tests.")
+    parser.add_argument("--skip-fixed", action="store_true")
+    args = parser.parse_args(argv)
+
+    kwargs = {"output_root": args.output_root} if args.output_root is not None else {}
+    result = evaluate_augmented_residual_bc(
+        scene=args.scene,
+        bc_policy_path=args.bc_policy,
+        augmented_policy_path=args.augmented_policy,
+        episodes=args.episodes,
+        seed=args.seed,
+        gain_config=args.gain_config,
+        run_id=args.run_id,
+        catastrophic_force_threshold=args.catastrophic_force_threshold,
+        low_force_success_threshold=args.low_force_success_threshold,
+        include_fixed=not args.skip_fixed,
+        max_steps=args.max_steps,
+        **kwargs,
+    )
+    print(f"wrote: {result.output_dir}")
+    for name, aggregate in result.aggregate.items():
+        print(f"{name}: {aggregate}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -6,6 +6,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+import mujoco
+import numpy as np
 import yaml
 
 
@@ -15,6 +17,14 @@ PANDA_XML = ROOT / "third_party" / "mujoco_menagerie" / "franka_emika_panda" / "
 GENERATED_DIR = ROOT / "models" / "generated"
 GENERATED_PANDA_WITH_PEG = GENERATED_DIR / "panda_with_peg.xml"
 GENERATED_PANDA_WITH_PEG_TORQUE = GENERATED_DIR / "panda_with_peg_torque.xml"
+DEFAULT_EYE_IN_HAND_CAMERA_NAME = "eye_in_hand_rgb"
+DEFAULT_EYE_IN_HAND_CAMERA_POS = (0.075, 0.09, 0.1)
+DEFAULT_EYE_IN_HAND_CAMERA_FORWARD = (0.40, 0.00, -0.916515138991168)
+DEFAULT_EYE_IN_HAND_CAMERA_UP = (0.916515138991168, 0.0, 0.4)
+DEFAULT_EYE_IN_HAND_CAMERA_FOVY = 55.0
+CANONICAL_EYE_IN_HAND_CAMERA_POSE_VERSION = "canonical_eye_in_hand_camera_v1"
+CANONICAL_EYE_IN_HAND_CAMERA_ATTACHMENT_PARENT = "hand"
+CANONICAL_EYE_IN_HAND_CAMERA_MOUNT_TYPE = "hand_mounted_standoff"
 
 
 def fmt(values: list[float] | tuple[float, ...]) -> str:
@@ -285,6 +295,134 @@ def hand_peg_body_xml(peg: dict[str, object]) -> str:
                       </body>"""
 
 
+def _normalized(vector: tuple[float, float, float] | list[float]) -> np.ndarray:
+    value = np.asarray(vector, dtype=float)
+    norm = float(np.linalg.norm(value))
+    if norm <= 1e-12:
+        raise ValueError("Cannot normalize a near-zero vector.")
+    return value / norm
+
+
+def _camera_xyaxes(*, forward: tuple[float, float, float] | list[float], up: tuple[float, float, float] | list[float]) -> tuple[np.ndarray, np.ndarray]:
+    forward_vec = _normalized(forward)
+    up_vec = _normalized(up)
+    right_vec = np.cross(forward_vec, up_vec)
+    right_norm = float(np.linalg.norm(right_vec))
+    if right_norm <= 1e-12:
+        raise ValueError("Camera forward and up vectors must not be collinear.")
+    right_vec /= right_norm
+    true_up_vec = np.cross(right_vec, forward_vec)
+    true_up_vec /= max(float(np.linalg.norm(true_up_vec)), 1e-12)
+    return right_vec, true_up_vec
+
+
+def canonical_eye_in_hand_camera_pose(camera_name: str = DEFAULT_EYE_IN_HAND_CAMERA_NAME) -> dict[str, object]:
+    return {
+        "camera_name": camera_name,
+        "attachment_parent": CANONICAL_EYE_IN_HAND_CAMERA_ATTACHMENT_PARENT,
+        "mount_type": CANONICAL_EYE_IN_HAND_CAMERA_MOUNT_TYPE,
+        "pos": [float(value) for value in DEFAULT_EYE_IN_HAND_CAMERA_POS],
+        "forward": [float(value) for value in DEFAULT_EYE_IN_HAND_CAMERA_FORWARD],
+        "up": [float(value) for value in DEFAULT_EYE_IN_HAND_CAMERA_UP],
+        "fovy": float(DEFAULT_EYE_IN_HAND_CAMERA_FOVY),
+        "pose_version": CANONICAL_EYE_IN_HAND_CAMERA_POSE_VERSION,
+        "canonical": True,
+    }
+
+
+def validate_canonical_eye_in_hand_camera_config(
+    scene_config: dict[str, object],
+    *,
+    camera_name: str = DEFAULT_EYE_IN_HAND_CAMERA_NAME,
+) -> dict[str, object]:
+    vision = scene_config.get("vision", {})
+    if not isinstance(vision, dict):
+        raise TypeError("vision must be a mapping when provided.")
+    camera_cfg = vision.get("eye_in_hand_camera", {})
+    if not isinstance(camera_cfg, dict):
+        raise TypeError("vision.eye_in_hand_camera must be a mapping when provided.")
+    observed_name = str(camera_cfg.get("name", DEFAULT_EYE_IN_HAND_CAMERA_NAME))
+    if observed_name != camera_name:
+        raise ValueError(
+            f"Scene config camera name {observed_name!r} does not match requested camera {camera_name!r}."
+        )
+    expected = canonical_eye_in_hand_camera_pose(camera_name=camera_name)
+    observed = {
+        "camera_name": observed_name,
+        "pos": np.asarray(camera_cfg.get("pos", DEFAULT_EYE_IN_HAND_CAMERA_POS), dtype=np.float64),
+        "forward": np.asarray(camera_cfg.get("forward", DEFAULT_EYE_IN_HAND_CAMERA_FORWARD), dtype=np.float64),
+        "up": np.asarray(camera_cfg.get("up", DEFAULT_EYE_IN_HAND_CAMERA_UP), dtype=np.float64),
+        "fovy": float(camera_cfg.get("fovy", DEFAULT_EYE_IN_HAND_CAMERA_FOVY)),
+    }
+    errors: list[str] = []
+    if not np.allclose(observed["pos"], expected["pos"], atol=1e-12, rtol=0.0):
+        errors.append(f"pos={observed['pos'].tolist()!r}")
+    if not np.allclose(observed["forward"], expected["forward"], atol=1e-12, rtol=0.0):
+        errors.append(f"forward={observed['forward'].tolist()!r}")
+    if not np.allclose(observed["up"], expected["up"], atol=1e-12, rtol=0.0):
+        errors.append(f"up={observed['up'].tolist()!r}")
+    if not np.isclose(observed["fovy"], expected["fovy"], atol=1e-12, rtol=0.0):
+        errors.append(f"fovy={observed['fovy']!r}")
+    if errors:
+        raise ValueError(
+            "Scene config eye-in-hand camera does not match the canonical contract "
+            f"{CANONICAL_EYE_IN_HAND_CAMERA_POSE_VERSION!r}: " + ", ".join(errors)
+        )
+    return expected
+
+
+def eye_in_hand_camera_pose_from_config(
+    scene_config: dict[str, object],
+    *,
+    camera_name: str = DEFAULT_EYE_IN_HAND_CAMERA_NAME,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    validate_canonical_eye_in_hand_camera_config(scene_config, camera_name=camera_name)
+    vision = scene_config.get("vision", {})
+    if not isinstance(vision, dict):
+        raise TypeError("vision must be a mapping when provided.")
+    camera_cfg = vision.get("eye_in_hand_camera", {})
+    if not isinstance(camera_cfg, dict):
+        raise TypeError("vision.eye_in_hand_camera must be a mapping when provided.")
+    local_position = np.asarray(camera_cfg.get("pos", DEFAULT_EYE_IN_HAND_CAMERA_POS), dtype=np.float64)
+    forward = np.asarray(camera_cfg.get("forward", DEFAULT_EYE_IN_HAND_CAMERA_FORWARD), dtype=np.float64)
+    up = np.asarray(camera_cfg.get("up", DEFAULT_EYE_IN_HAND_CAMERA_UP), dtype=np.float64)
+    right, true_up = _camera_xyaxes(forward=forward, up=up)
+    rotation = np.column_stack([right, true_up, _normalized(forward)])
+    fovy = float(camera_cfg.get("fovy", DEFAULT_EYE_IN_HAND_CAMERA_FOVY))
+    return local_position, rotation, fovy
+
+
+def apply_eye_in_hand_camera_pose(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    *,
+    camera_id: int,
+    local_position: np.ndarray,
+    rotation: np.ndarray,
+    fovy: float,
+) -> None:
+    quat = np.zeros(4, dtype=np.float64)
+    mujoco.mju_mat2Quat(quat, np.asarray(rotation, dtype=np.float64).reshape(9))
+    model.cam_pos[camera_id] = np.asarray(local_position, dtype=np.float64)
+    model.cam_quat[camera_id] = quat
+    model.cam_fovy[camera_id] = float(fovy)
+    mujoco.mj_forward(model, data)
+
+
+def eye_in_hand_camera_xml(camera: dict[str, object] | None = None) -> str:
+    cfg = dict(camera or {})
+    name = str(cfg.get("name", DEFAULT_EYE_IN_HAND_CAMERA_NAME))
+    pos = tuple(float(value) for value in cfg.get("pos", DEFAULT_EYE_IN_HAND_CAMERA_POS))
+    forward = cfg.get("forward", DEFAULT_EYE_IN_HAND_CAMERA_FORWARD)
+    up = cfg.get("up", DEFAULT_EYE_IN_HAND_CAMERA_UP)
+    fovy = float(cfg.get("fovy", DEFAULT_EYE_IN_HAND_CAMERA_FOVY))
+    xaxis, yaxis = _camera_xyaxes(forward=forward, up=up)
+    return (
+        f'                      <camera name="{name}" pos="{fmt(pos)}" '
+        f'xyaxes="{fmt(xaxis)} {fmt(yaxis)}" fovy="{fovy:g}"/>'
+    )
+
+
 def _convert_arm_actuators_to_torque(xml: str) -> str:
     root = ET.fromstring(xml)
     actuator = root.find("actuator")
@@ -339,13 +477,16 @@ def render_panda_with_attached_peg(
     *,
     actuator_mode: str = "position",
     model_name: str = "panda_with_peg",
+    vision_camera: dict[str, object] | None = None,
 ) -> Path:
     panda_xml = PANDA_XML.read_text(encoding="utf-8")
     panda_xml = panda_xml.replace('meshdir="assets"', 'meshdir="../../third_party/mujoco_menagerie/franka_emika_panda/assets"', 1)
     insertion_marker = '                      <body name="left_finger" pos="0 0 0.0584">'
     if insertion_marker not in panda_xml:
         raise RuntimeError("Could not find Panda hand insertion point in Menagerie panda.xml.")
-    patched = panda_xml.replace(insertion_marker, f"{hand_peg_body_xml(peg)}\n{insertion_marker}", 1)
+    camera_xml = eye_in_hand_camera_xml(vision_camera) if vision_camera is not None else ""
+    camera_block = f"{camera_xml}\n" if camera_xml else ""
+    patched = panda_xml.replace(insertion_marker, f"{camera_block}{hand_peg_body_xml(peg)}\n{insertion_marker}", 1)
     stem = _safe_model_stem(model_name)
     if actuator_mode == "position":
         output_path = GENERATED_DIR / f"{stem}.xml"
@@ -369,6 +510,9 @@ def render(config: dict[str, object]) -> str:
     table = config["table"]
     peg = config["peg"]
     hole = config["hole"]
+    vision = config.get("vision", {})
+    if vision is not None and not isinstance(vision, dict):
+        raise TypeError("vision must be a mapping when provided.")
     friction = _contact_attr(config, "friction", (0.9, 0.02, 0.002))
     solref = _contact_attr(config, "solref", (0.004, 1.0))
     solimp = _contact_attr(config, "solimp", (0.95, 0.99, 0.001))
@@ -380,6 +524,7 @@ def render(config: dict[str, object]) -> str:
             peg,
             actuator_mode=actuator_mode,
             model_name=f"panda_with_peg_{scene['name']}",
+            vision_camera=vision.get("eye_in_hand_camera") if isinstance(vision, dict) else None,
         )
         robot_include = f"../generated/{robot_path.name}"
 
@@ -455,6 +600,27 @@ def render_config_to_file(config: dict[str, object], output_path: Path) -> Path:
         tmp_path = Path(handle.name)
     tmp_path.replace(target_path)
     return target_path
+
+
+def render_runtime_config(config: dict[str, object], *, prefix: str = "runtime_scene_") -> Path:
+    runtime_dir = ROOT / "models" / "scenes"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=runtime_dir,
+        prefix=prefix,
+        suffix=".xml",
+        delete=False,
+    ) as handle:
+        output_path = Path(handle.name)
+    return render_config_to_file(config, output_path)
+
+
+def cleanup_runtime_scene(scene_path: Path) -> None:
+    if scene_path.name.startswith("runtime_"):
+        try:
+            scene_path.unlink()
+        except OSError:
+            pass
 
 
 def main(argv: list[str] | None = None) -> int:

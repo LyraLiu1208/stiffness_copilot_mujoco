@@ -13,7 +13,7 @@ from stiffness_copilot_mujoco.controllers.impedance import load_task_space_imped
 from stiffness_copilot_mujoco.learning.residual_rrl import ResidualRRLPolicy
 from stiffness_copilot_mujoco.learning.residual_stiffness import ResidualSPDStiffnessPolicy
 from stiffness_copilot_mujoco.rl.residual_insertion_env import ResidualRRLRewardConfig
-from stiffness_copilot_mujoco.robustness import get_difficulty_preset, sample_robustness_perturbations
+from stiffness_copilot_mujoco.robustness import RobustnessPreset, get_robustness_preset, sample_robustness_perturbations
 from stiffness_copilot_mujoco.rollouts.fixed_impedance import RolloutConfig, run_fixed_stiffness_episode
 from stiffness_copilot_mujoco.rollouts.residual_bc import run_residual_bc_episode
 from stiffness_copilot_mujoco.rollouts.residual_rrl import ResidualRRLEpisodeSummary, run_residual_rrl_episode
@@ -37,7 +37,7 @@ def aggregate_rrl_pareto(
     low_force_success_threshold: float,
 ) -> dict[str, dict[str, float | int | list[int]]]:
     result: dict[str, dict[str, float | int | list[int]]] = {}
-    for name in ("low", "high", "mid_high_base", "residual_bc", "residual_rrl"):
+    for name in ("low", "high", "mid_high_baseline", "residual_bc", "residual_rrl"):
         selected = [row for row in rows if row.baseline == name]
         if not selected:
             continue
@@ -80,7 +80,7 @@ def aggregate_rrl_pareto(
 
 def worst_episode_rows(rows: list, *, top_k: int = 5) -> dict[str, list[dict[str, Any]]]:
     result: dict[str, list[dict[str, Any]]] = {}
-    for name in ("low", "high", "mid_high_base", "residual_bc", "residual_rrl"):
+    for name in ("low", "high", "mid_high_baseline", "residual_bc", "residual_rrl"):
         selected = [row for row in rows if row.baseline == name]
         selected = sorted(selected, key=lambda item: float(item.max_normal_force), reverse=True)[:top_k]
         result[name] = [
@@ -132,7 +132,6 @@ def write_pareto_csv(path: Path, agg: dict[str, dict[str, float | int | list[int
 def evaluate_residual_rrl(
     *,
     scene: str,
-    difficulty: str,
     bc_policy_path: Path,
     rrl_policy_path: Path,
     episodes: int = 50,
@@ -146,6 +145,7 @@ def evaluate_residual_rrl(
     include_fixed: bool = True,
     max_steps: int | None = None,
     reward_config: ResidualRRLRewardConfig = ResidualRRLRewardConfig(),
+    robustness_preset: RobustnessPreset | None = None,
 ) -> ResidualRRLEvaluationResult:
     spec = get_scene_spec(scene)
     profile = spec.base_profile
@@ -153,8 +153,16 @@ def evaluate_residual_rrl(
     bc_policy = ResidualSPDStiffnessPolicy.load(bc_policy_path)
     rrl_policy = ResidualRRLPolicy.load(rrl_policy_path)
     config = RolloutConfig(config_path=spec.config_path, gain_config_path=gain_config, max_steps=max_steps)
-    perturbations = sample_robustness_perturbations(scene=scene, difficulty=difficulty, episodes=episodes, seed=seed)
-    output_dir = output_root / (run_id or f"{scene}_{difficulty}_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    preset = robustness_preset or get_robustness_preset(scene)
+    perturbations = sample_robustness_perturbations(
+        scene=scene,
+        episodes=episodes,
+        seed=seed,
+        preset=preset,
+    )
+    output_dir = output_root / (
+        run_id or f"{preset.setting_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    )
     output_dir.mkdir(parents=True, exist_ok=False)
 
     xy = np.zeros(2, dtype=float)
@@ -164,7 +172,7 @@ def evaluate_residual_rrl(
             for baseline in ("low", "high"):
                 rows.append(
                     run_fixed_stiffness_episode(
-                        baseline=baseline,  # type: ignore[arg-type]
+                        baseline=baseline,
                         seed=seed,
                         xy_offset=xy,
                         config=config,
@@ -174,7 +182,7 @@ def evaluate_residual_rrl(
                 )
             rows.append(
                 run_fixed_stiffness_episode(
-                    baseline="mid_high_base",  # type: ignore[arg-type]
+                    baseline="mid_high_baseline",
                     seed=seed,
                     xy_offset=xy,
                     config=config,
@@ -230,8 +238,8 @@ def evaluate_residual_rrl(
         json.dumps(
             {
                 "scene": scene,
-                "difficulty": difficulty,
-                "difficulty_preset": get_difficulty_preset(scene, difficulty).to_metadata(),
+                "setting_id": preset.setting_id,
+                "robustness_preset": preset.to_metadata(),
                 "episodes": episodes,
                 "seed": seed,
                 "bc_policy": str(bc_policy_path),

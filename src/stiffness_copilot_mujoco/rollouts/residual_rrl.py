@@ -6,13 +6,14 @@ from typing import Any
 
 import numpy as np
 
+from stiffness_copilot_mujoco.controllers.stiffness_command_smoothing import disabled_smoothing_summary_fields
 from stiffness_copilot_mujoco.learning.residual_rrl import ResidualRRLPolicy
 from stiffness_copilot_mujoco.learning.residual_stiffness import ResidualSPDStiffnessPolicy
 from stiffness_copilot_mujoco.rl.residual_insertion_env import ResidualInsertionEnv, ResidualRRLRewardConfig
 from stiffness_copilot_mujoco.rollouts.fixed_impedance import EpisodeSummary, RolloutConfig, RolloutPerturbation
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ResidualRRLEpisodeSummary(EpisodeSummary):
     bc_policy_path: str
     rrl_policy_path: str
@@ -62,7 +63,7 @@ def run_residual_rrl_episode(
     xy_offset: np.ndarray,
     config: RolloutConfig,
     episode_id: int = 0,
-    base_profile: str = "mid_high",
+    base_profile: str = "mid_high_baseline",
     perturbation: RolloutPerturbation | None = None,
     control_stride: int = 1,
     reward_config: ResidualRRLRewardConfig = ResidualRRLRewardConfig(),
@@ -116,7 +117,13 @@ def run_residual_rrl_episode(
         max_abs_commanded_torque=float(summary["max_abs_commanded_torque"]),
         torque_saturation_count=int(summary["torque_saturation_count"]),
         depth_progress_after_contact=float(summary["depth_progress_after_contact"]),
+        depth_reached=bool(float(summary["final_depth"]) >= 0.95 * config.insert_depth),
+        low_force_success=bool(
+            float(summary["final_depth"]) >= 0.95 * config.insert_depth
+            and float(summary["max_normal_force"]) <= reward_config.low_force_success_threshold
+        ),
         completion_like=bool(summary["completion_like"]),
+        **disabled_smoothing_summary_fields(),
         perturbation=summary["perturbation"],
         bc_policy_path=str(bc_policy_path),
         rrl_policy_path=str(policy_path),

@@ -1,16 +1,35 @@
 # Stiffness Copilot MuJoCo
 
-MuJoCo-first simplified Stiffness Copilot codebase for Panda peg-in-hole. The current active path is torque-level task-space impedance control and stiffness-label data preparation. Old Phase 2/3 scripted-position-control tooling has been removed from the active workspace; those results remain in git history.
+MuJoCo-first Stiffness Copilot codebase for Panda peg-in-hole. The active Track A
+path is residual behavior cloning over a strong task-space impedance controller.
+Residual RL code is retained for the separate Track B path.
 
 ## Scope
 
 - Single Franka Panda with hand-attached peg.
 - MuJoCo simulation only.
 - Peg-in-hole only.
-- No end-to-end PPO.
 - No direct torque policy.
 - Future policy output is stiffness / impedance, not joint torque.
 - Current final stiffness target is translational `K_3x3` SPD; diagonal `[kx, ky, kz]` may be used only as a temporary v0 label.
+
+## Robustness Settings
+
+Each geometry has one explicit default robustness setting. The old global
+`easy` / `medium` / `hard` / `frontier` ladder is no longer part of the active
+API.
+
+- `circle_calibrated_v1`: XY radius `0.0030 m`, yaw `1.5 deg`, trajectory
+  noise `0.0010 m`, clearance delta `[-0.0008, 0.0003] m`, friction scale
+  `[0.45, 1.70]`, and peg tilt `1.5 deg`.
+- `polygon_uncalibrated_v1` and `star_uncalibrated_v1`: controller-search
+  scenarios. `track_a_c600` is the current best observed controller; the first
+  scene-aware search pass uses the circle-pipeline disturbance model and only
+  changes geometry by scene.
+
+New datasets and evaluations record `setting_id` and the complete
+`robustness_preset`. Historical artifacts keep their original names and
+metadata.
 
 ## Setup
 
@@ -33,7 +52,118 @@ On macOS, use `mjpython` for the passive viewer:
 PYTHONPATH=src /opt/anaconda3/bin/mjpython -m stiffness_copilot_mujoco.franka_viewer --config configs/scenes/panda_peg_in_hole_torque.yaml --duration 5
 ```
 
-## Active Commands
+## Track A Quick Start
+
+The current image-only Track A mainline is split into four stages so that
+collection stays reusable when label or screening logic changes:
+
+1. raw collection
+2. standalone label build
+3. frozen DINOv3 training
+4. paired screening raw export + analysis
+
+Current active scene set:
+
+- `circle`
+- `polygon_circle_logic_v1`
+- `star_circle_logic_v1`
+
+Current artifact layout:
+
+```text
+artifacts/v2_complete/<scene>/
+  raw_collection.npz
+  eligible_residual_bc.npz
+  episodes.csv
+  collection_metadata.json
+  label_metadata.json
+  frozen_train_val_split.json
+  paired_screening_raw/
+```
+
+For the current command templates and the exact `dataset_path` provenance rule,
+see [`notes/thesis/track_a_current_pipeline_status.md`](notes/thesis/track_a_current_pipeline_status.md).
+
+Minimal stage commands:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/collect_randomized_open_loop_residual_bc_dataset.py \
+  --scenario circle \
+  --episodes 80 \
+  --seed 2000 \
+  --output-root artifacts/v2_complete \
+  --renderer-mode native \
+  --build-labels
+
+PYTHONPATH=src /opt/anaconda3/bin/python3 scripts/build_eligible_residual_bc_dataset.py \
+  artifacts/v2_complete/circle/raw_collection.npz \
+  --output artifacts/v2_complete/circle/eligible_residual_bc.npz
+
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/train_frozen_dinov3_residual_bc.py \
+  --dataset <exact_dataset_path_from_frozen_train_val_split.json> \
+  --split-file artifacts/v2_complete/circle/frozen_train_val_split.json \
+  --controller-id track_a_c600 \
+  --controllers-yaml configs/track_a_controllers.yaml \
+  --output artifacts/v2_complete/circle/model/circle_policy.npz \
+  --train-seed 0
+
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/run_track_a_paired_screening_raw.py \
+  --episode-specs artifacts/v2_complete/circle/episode_specs.jsonl \
+  --collection-episodes-csv artifacts/v2_complete/circle/episodes.csv \
+  --policy artifacts/v2_complete/circle/model/circle_policy.npz \
+  --controllers-yaml configs/track_a_controllers.yaml \
+  --scenarios-yaml configs/track_a_scenarios.yaml \
+  --scenario circle \
+  --output-root artifacts/v2_complete/circle/paired_screening_raw \
+  --episodes 20 \
+  --paired-seed 9400 \
+  --renderer-mode native
+```
+
+Use the same commands for the other two scenes by changing only `--scenario`
+and the scene-specific paths under `artifacts/v2_complete/<scene>/`.
+
+Paired screening analysis:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/analyze_paired_screening.py \
+  --raw-root artifacts/v2_complete/circle/paired_screening_raw/<run_id>
+```
+
+Legacy coupled pipeline and the older residual BC / residual RL commands are
+kept only for provenance under `scripts/archive/`. Do not use them as the
+current Track A mainline.
+
+Scene-aware controller search:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/sweep_track_a_fixed_controllers_by_scene.py \
+  --scenario polygon \
+  --scenarios-yaml configs/track_a_scenarios.yaml \
+  --controllers-yaml configs/track_a_controllers.yaml \
+  --controller-ids track_a_c600 track_a_c700 \
+  --episodes 2 \
+  --seed 10101 \
+  --output-root artifacts/track_a_fixed_controller_search
+```
+
+Controller sweep and controller-consistent pipeline:
+
+```bash
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/sweep_track_a_fixed_controllers.py \
+  --controllers-yaml configs/track_a_controllers.yaml \
+  --episode-specs <controller-consistent-collection>/episode_specs.jsonl \
+  --collection-episodes-csv <controller-consistent-collection>/episodes.csv \
+  --episodes 20 --confirmation-episodes 50 --renderer-mode native --seed 9400 \
+  --output-root artifacts/evaluations/track_a_controller_sweep
+
+PYTHONPATH=src /opt/anaconda3/bin/mjpython scripts/run_track_a_controller_consistent_pipeline.py \
+  --controller-id track_a_c600 \
+  --controllers-yaml configs/track_a_controllers.yaml \
+  --output-root artifacts/track_a_controller_consistent
+```
+
+Legacy residual BC / residual RL commands are archived under `scripts/archive/` and are not part of the current Track A vision mainline.
 
 Free-space fixed-impedance smoke test:
 

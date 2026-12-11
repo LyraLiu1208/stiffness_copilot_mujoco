@@ -8,6 +8,11 @@ import numpy as np
 
 from stiffness_copilot_mujoco.contact.state import ContactQuery, extract_contact_state
 from stiffness_copilot_mujoco.controllers.impedance import TaskSpaceImpedanceGains, load_task_space_impedance_gains, task_space_impedance_torque
+from stiffness_copilot_mujoco.controllers.stiffness_command_smoothing import (
+    StiffnessCommandSmoothingConfig,
+    summary_fields_from_smoothing_summary,
+)
+from stiffness_copilot_mujoco.evaluation.force_metrics import ForceMetricThresholds
 from stiffness_copilot_mujoco.learning.supervised_policy import (
     SupervisedStiffnessPolicy,
     log_euclidean_ema_spd,
@@ -43,7 +48,7 @@ from stiffness_copilot_mujoco.rollouts.fixed_impedance import (
 from stiffness_copilot_mujoco.sim.ids import peg_hole_ids
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class LearnedEpisodeSummary(EpisodeSummary):
     policy_path: str
     k_min: float
@@ -104,8 +109,10 @@ def run_learned_stiffness_episode(
     stiffness_smoothing_enabled: bool = True,
 ) -> LearnedEpisodeSummary:
     scene_path, scene_config = scene_for_rollout(config.config_path, perturbation)
-    model = load_model(scene_path)
-    cleanup_runtime_scene(scene_path)
+    try:
+        model = load_model(scene_path)
+    finally:
+        cleanup_runtime_scene(scene_path)
     data = mujoco.MjData(model)
     reset_from_config(model, data, scene_config)
 
@@ -225,8 +232,32 @@ def run_learned_stiffness_episode(
     final_lateral = lateral_error(data, task_ids)
     mean_normal_force_contact = normal_force_sum / normal_force_count if normal_force_count else 0.0
     completion_like = bool(final_depth >= 0.95 * config.insert_depth and final_lateral <= geometry.radial_clearance)
+    low_force_success = bool(final_depth >= 0.95 * config.insert_depth and max_normal_force <= ForceMetricThresholds().low_force_success_threshold)
     eigvals = np.vstack(predicted_eigvals)
     mean_eigvals = np.mean(eigvals, axis=0)
+    smoothing_fields = summary_fields_from_smoothing_summary(
+        {
+            "config": StiffnessCommandSmoothingConfig(
+                enabled=bool(stiffness_smoothing_enabled),
+                method="log_spd_ema",
+                alpha=float(stiffness_smoothing_alpha),
+                policy_update_period_steps=1,
+                hold_between_updates=False,
+            ).to_dict(),
+            "stiffness_before_smoothing_summary": {
+                "count": 0,
+                "diag_mean": [0.0, 0.0, 0.0],
+                "diag_min": [0.0, 0.0, 0.0],
+                "diag_max": [0.0, 0.0, 0.0],
+            },
+            "stiffness_after_smoothing_summary": {
+                "count": 0,
+                "diag_mean": [0.0, 0.0, 0.0],
+                "diag_min": [0.0, 0.0, 0.0],
+                "diag_max": [0.0, 0.0, 0.0],
+            },
+        }
+    )
     return LearnedEpisodeSummary(
         baseline="learned",
         profile=base_profile,
@@ -248,7 +279,10 @@ def run_learned_stiffness_episode(
         max_abs_commanded_torque=max_abs_torque,
         torque_saturation_count=torque_saturation_count,
         depth_progress_after_contact=final_depth - depth_at_contact if contact_detected else 0.0,
+        depth_reached=bool(final_depth >= 0.95 * config.insert_depth),
+        low_force_success=low_force_success,
         completion_like=completion_like,
+        **smoothing_fields,
         perturbation=perturbation.to_dict() if perturbation is not None else None,
         policy_path=str(policy_path),
         k_min=k_min,

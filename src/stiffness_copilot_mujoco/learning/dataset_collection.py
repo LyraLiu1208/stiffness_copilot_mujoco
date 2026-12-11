@@ -29,7 +29,7 @@ from stiffness_copilot_mujoco.pose_math import site_rotation
 from stiffness_copilot_mujoco.rollout_observation import collect_step, reset_from_config
 from stiffness_copilot_mujoco.sim.ids import peg_hole_ids
 from stiffness_copilot_mujoco.sim.scene import ROOT as PROJECT_ROOT
-from stiffness_copilot_mujoco.sim.scene import render_config_file, render_config_to_file
+from stiffness_copilot_mujoco.sim.scene import cleanup_runtime_scene, render_config_file, render_runtime_config
 
 
 DEFAULT_TORQUE_CONFIG = PROJECT_ROOT / "configs" / "scenes" / "panda_peg_in_hole_torque.yaml"
@@ -561,7 +561,6 @@ def collect_dataset(
     rng = np.random.default_rng(seed)
     scene_path = render_config_file(config_path)
     scene_config = load_scene_config(config_path)
-    randomized_scene_path = PROJECT_ROOT / "models" / "scenes" / "panda_peg_in_hole_torque_learning.xml"
     _, gains = load_task_space_impedance_gains(gain_config, gain_profile)
 
     state_rows: list[np.ndarray] = []
@@ -595,11 +594,14 @@ def collect_dataset(
         episode_mode_ids.append(mode_id)
         episode_scene_config = _scene_with_clearance_delta(scene_config, clearance_delta)
         episode_scene_path = (
-            render_config_to_file(episode_scene_config, randomized_scene_path)
+            render_runtime_config(episode_scene_config, prefix="runtime_learning_")
             if clearance_delta != 0.0
             else scene_path
         )
-        model = load_model(episode_scene_path)
+        try:
+            model = load_model(episode_scene_path)
+        finally:
+            cleanup_runtime_scene(episode_scene_path)
         data = mujoco.MjData(model)
         reset_from_config(model, data, episode_scene_config)
 
@@ -735,7 +737,7 @@ def collect_dataset(
             mujoco.mj_step(model, data)
         final_task_state = peg_hole_task_state(data, task_ids, hole_clearance_delta=clearance_delta)
         final_lateral = float(np.linalg.norm(final_task_state[:2]))
-        final_depth = float(final_task_state[6])
+        final_depth = float(final_task_state[2])
         episode_final_depth.append(final_depth)
         episode_final_lateral.append(final_lateral)
         episode_success.append(bool(final_depth >= 0.95 * 0.03 and final_lateral <= geometry.radial_clearance))
@@ -755,6 +757,8 @@ def collect_dataset(
         "timestamp": np.asarray(time_rows, dtype=float),
         "episode_id": np.asarray(episode_rows, dtype=np.int32),
         "task_state": task_state,
+        "task_state_6d": task_state,
+        "privileged_task_state_6d": task_state,
         "hole_clearance_delta": np.asarray(clearance_delta_rows, dtype=float),
         "mode_id": np.asarray(mode_rows, dtype=np.int32),
         "contact_force_world": contact_force_world,

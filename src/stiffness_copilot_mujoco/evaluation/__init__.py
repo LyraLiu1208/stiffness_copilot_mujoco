@@ -1,2 +1,2 @@
-"""Evaluation protocols and baseline definitions."""
+"""Evaluation utilities for stiffness copilot."""
 

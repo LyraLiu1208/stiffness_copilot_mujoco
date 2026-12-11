@@ -4,10 +4,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from stiffness_copilot_mujoco.controllers.impedance import TRACK_A_BASELINE_CONTROLLER_PROFILE
 from stiffness_copilot_mujoco.sim.scene import ROOT
 
 
-SceneName = Literal["circle", "polygon", "star"]
+SceneName = Literal[
+    "circle",
+    "polygon_circle_logic_v1",
+    "star_circle_logic_v1",
+]
 
 
 @dataclass(frozen=True)
@@ -24,25 +29,25 @@ SCENE_SPECS: dict[str, SceneSpec] = {
     "circle": SceneSpec(
         name="circle",
         config_path=ROOT / "configs" / "scenes" / "residual_bc" / "circle.yaml",
-        base_profile="mid_high",
+        base_profile=TRACK_A_BASELINE_CONTROLLER_PROFILE,
         active_groups=((0, 1),),
         active_group_names=("alpha_lateral_shared",),
         residual_bound=0.35,
     ),
-    "polygon": SceneSpec(
-        name="polygon",
-        config_path=ROOT / "configs" / "scenes" / "residual_bc" / "polygon.yaml",
-        base_profile="mid_high",
+    "polygon_circle_logic_v1": SceneSpec(
+        name="polygon_circle_logic_v1",
+        config_path=ROOT / "configs" / "scenes" / "residual_bc" / "polygon_circle_logic_v1.yaml",
+        base_profile=TRACK_A_BASELINE_CONTROLLER_PROFILE,
         active_groups=((0,), (1,)),
         active_group_names=("alpha_x", "alpha_y"),
         residual_bound=0.35,
     ),
-    "star": SceneSpec(
-        name="star",
-        config_path=ROOT / "configs" / "scenes" / "residual_bc" / "star.yaml",
-        base_profile="mid_high",
-        active_groups=((0,), (1,)),
-        active_group_names=("alpha_x", "alpha_y"),
+    "star_circle_logic_v1": SceneSpec(
+        name="star_circle_logic_v1",
+        config_path=ROOT / "configs" / "scenes" / "residual_bc" / "star_circle_logic_v1.yaml",
+        base_profile=TRACK_A_BASELINE_CONTROLLER_PROFILE,
+        active_groups=((0,), (1,), (3,)),
+        active_group_names=("alpha_x", "alpha_y", "l21"),
         residual_bound=0.35,
     ),
 }
@@ -86,4 +91,3 @@ def parse_active_groups(value: str | None, default: tuple[tuple[int, ...], ...])
     if not groups:
         raise ValueError("At least one active dim is required.")
     return tuple(groups)
-

@@ -135,7 +135,7 @@ def evaluate_fixed_stiffness_baselines(
     for episode_id, perturbation in enumerate(perturbations):
         for baseline in ("low", "high"):
             summary = run_fixed_stiffness_episode(
-                baseline=baseline,  # type: ignore[arg-type]
+                baseline=baseline,
                 seed=seed,
                 xy_offset=centered_command,
                 config=rollout_config,

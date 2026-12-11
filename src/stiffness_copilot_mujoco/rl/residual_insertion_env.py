@@ -9,7 +9,11 @@ import mujoco
 import numpy as np
 
 from stiffness_copilot_mujoco.contact.state import ContactQuery, extract_contact_state
-from stiffness_copilot_mujoco.controllers.impedance import load_task_space_impedance_gains, task_space_impedance_torque
+from stiffness_copilot_mujoco.controllers.impedance import (
+    TRACK_A_BASELINE_CONTROLLER_PROFILE,
+    load_task_space_impedance_gains,
+    task_space_impedance_torque,
+)
 from stiffness_copilot_mujoco.franka_viewer import load_model
 from stiffness_copilot_mujoco.learning.residual_rrl import ResidualRRLPolicy
 from stiffness_copilot_mujoco.learning.residual_stiffness import BaseStiffnessSpec, ResidualSPDStiffnessPolicy
@@ -74,7 +78,7 @@ class ResidualInsertionEnv:
         *,
         scene_config: Path,
         gain_config: Path = DEFAULT_GAIN_CONFIG,
-        base_profile: str = "mid_high",
+        base_profile: str = TRACK_A_BASELINE_CONTROLLER_PROFILE,
         bc_policy: ResidualSPDStiffnessPolicy,
         base_spec: BaseStiffnessSpec | None = None,
         rollout_config: RolloutConfig | None = None,
@@ -293,12 +297,14 @@ class ResidualInsertionEnv:
         if not done and self.step_index >= self.rollout_config.total_steps:
             done = True
             terminal_reason = "schedule_done"
+        depth_reached = self.depth_reached()
+        low_force_success = bool(depth_reached and self.max_episode_force <= self.reward_config.low_force_success_threshold)
         completion_like = self.completion_like()
         if done:
-            if completion_like:
+            if depth_reached:
                 reward += self.reward_config.success_bonus
                 reward_terms["terminal_success_bonus"] = self.reward_config.success_bonus
-                if self.max_episode_force <= self.reward_config.low_force_success_threshold:
+                if low_force_success:
                     reward += self.reward_config.low_force_success_bonus
                     reward_terms["terminal_low_force_success_bonus"] = self.reward_config.low_force_success_bonus
             else:
@@ -314,6 +320,8 @@ class ResidualInsertionEnv:
             "episode_id": int(self.episode_id),
             "done": bool(done),
             "terminal_reason": terminal_reason,
+            "depth_reached": bool(depth_reached),
+            "low_force_success": bool(low_force_success),
             "completion_like": bool(completion_like),
             "depth": float(depth),
             "depth_progress": float(depth_progress),
@@ -367,9 +375,16 @@ class ResidualInsertionEnv:
             and lateral_error(self.data, self.task_ids) <= self.geometry.radial_clearance
         )
 
+    def depth_reached(self) -> bool:
+        self._require_state()
+        return bool(insertion_depth(self.data, self.task_ids) >= 0.95 * self.rollout_config.insert_depth)
+
     def episode_summary_info(self) -> dict[str, Any]:
         self._require_state()
         final_depth = insertion_depth(self.data, self.task_ids)
+        depth_reached = self.depth_reached()
+        low_force_success = bool(depth_reached and self.max_episode_force <= self.reward_config.low_force_success_threshold)
+        completion_like = self.completion_like()
         return {
             "steps": int(self.step_index),
             "final_depth": float(final_depth),
@@ -385,7 +400,9 @@ class ResidualInsertionEnv:
             "max_abs_commanded_torque": float(self.max_abs_torque),
             "torque_saturation_count": int(self.torque_saturation_count),
             "depth_progress_after_contact": float(final_depth - self.depth_at_contact) if self.contact_detected else 0.0,
-            "completion_like": bool(self.completion_like()),
+            "depth_reached": bool(depth_reached),
+            "low_force_success": bool(low_force_success),
+            "completion_like": bool(completion_like),
             "perturbation": self.perturbation.to_dict() if self.perturbation is not None else None,
             "reward_sum": float(self.reward_sum),
             "early_terminated": bool(self.early_terminated),

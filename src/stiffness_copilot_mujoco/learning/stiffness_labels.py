@@ -153,7 +153,7 @@ def infer_environment_stiffness(
     if not log_matrices:
         return np.eye(3, dtype=float) * np.sqrt(regularization), 0
     mean_log = np.mean(np.stack(log_matrices, axis=0), axis=0)
-    return spd_exp(0.5 * mean_log), len(log_matrices)
+    return spd_exp(mean_log), len(log_matrices)
 
 
 def complementary_robot_stiffness(
@@ -218,6 +218,7 @@ def build_stiffness_labels_with_diagnostics(
     neighbor_ids = nearest_neighbor_indices(states_norm, neighbors=config.neighbors, block_size=config.knn_block_size)
 
     raw_robot_matrices = []
+    environment_matrices = []
     environment_eigvals = []
     raw_robot_eigvals = []
     neighbor_contact_ratios = []
@@ -237,6 +238,7 @@ def build_stiffness_labels_with_diagnostics(
             environment,
             complement_regularization=config.complement_regularization,
         )
+        environment_matrices.append(environment)
         environment_eigvals.append(np.linalg.eigvalsh(spd_project(environment)))
         raw_robot_eigvals.append(np.linalg.eigvalsh(spd_project(raw_robot)))
         valid_sector_counts.append(valid_sector_count)
@@ -257,6 +259,8 @@ def build_stiffness_labels_with_diagnostics(
     diagnostics = {
         "label_neighbor_contact_ratio": neighbor_contact_ratio,
         "label_valid_sector_count": valid_sector_count,
+        "environment_stiffness_matrix": np.stack(environment_matrices, axis=0),
+        "raw_robot_stiffness_matrix": np.stack(raw_robot_matrices, axis=0),
         "environment_stiffness_eigvals": np.stack(environment_eigvals, axis=0),
         "raw_robot_stiffness_eigvals": np.stack(raw_robot_eigvals, axis=0),
         "label_normalization_mask": bounds_mask.astype(np.float64),

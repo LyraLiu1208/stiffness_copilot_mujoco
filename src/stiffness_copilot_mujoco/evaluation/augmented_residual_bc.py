@@ -12,7 +12,7 @@ import numpy as np
 from stiffness_copilot_mujoco.controllers.impedance import load_task_space_impedance_gains
 from stiffness_copilot_mujoco.learning.augmented_residual_stiffness import AugmentedResidualSPDStiffnessPolicy
 from stiffness_copilot_mujoco.learning.residual_stiffness import ResidualSPDStiffnessPolicy
-from stiffness_copilot_mujoco.robustness import get_difficulty_preset, sample_robustness_perturbations
+from stiffness_copilot_mujoco.robustness import RobustnessPreset, get_robustness_preset, sample_robustness_perturbations
 from stiffness_copilot_mujoco.rollouts.augmented_residual_bc import AugmentedResidualBCEpisodeSummary, run_augmented_residual_bc_episode
 from stiffness_copilot_mujoco.rollouts.fixed_impedance import RolloutConfig, run_fixed_stiffness_episode
 from stiffness_copilot_mujoco.rollouts.residual_bc import run_residual_bc_episode
@@ -36,7 +36,7 @@ def aggregate_augmented_pareto(
     low_force_success_threshold: float,
 ) -> dict[str, dict[str, float | int | list[int]]]:
     result: dict[str, dict[str, float | int | list[int]]] = {}
-    for name in ("low", "high", "mid_high_base", "residual_bc", "augmented_residual_bc"):
+    for name in ("low", "high", "mid_high_baseline", "residual_bc", "augmented_residual_bc"):
         selected = [row for row in rows if row.baseline == name]
         if not selected:
             continue
@@ -77,7 +77,7 @@ def aggregate_augmented_pareto(
 
 def worst_episode_rows(rows: list, *, top_k: int = 5) -> dict[str, list[dict[str, Any]]]:
     result: dict[str, list[dict[str, Any]]] = {}
-    for name in ("low", "high", "mid_high_base", "residual_bc", "augmented_residual_bc"):
+    for name in ("low", "high", "mid_high_baseline", "residual_bc", "augmented_residual_bc"):
         selected = [row for row in rows if row.baseline == name]
         selected = sorted(selected, key=lambda item: float(item.max_normal_force), reverse=True)[:top_k]
         result[name] = [
@@ -128,7 +128,6 @@ def write_pareto_csv(path: Path, agg: dict[str, dict[str, float | int | list[int
 def evaluate_augmented_residual_bc(
     *,
     scene: str,
-    difficulty: str,
     bc_policy_path: Path,
     augmented_policy_path: Path,
     episodes: int = 50,
@@ -140,6 +139,7 @@ def evaluate_augmented_residual_bc(
     low_force_success_threshold: float = 200.0,
     include_fixed: bool = True,
     max_steps: int | None = None,
+    robustness_preset: RobustnessPreset | None = None,
 ) -> AugmentedResidualBCEvaluationResult:
     spec = get_scene_spec(scene)
     profile = spec.base_profile
@@ -147,8 +147,16 @@ def evaluate_augmented_residual_bc(
     bc_policy = ResidualSPDStiffnessPolicy.load(bc_policy_path)
     augmented_policy = AugmentedResidualSPDStiffnessPolicy.load(augmented_policy_path)
     config = RolloutConfig(config_path=spec.config_path, gain_config_path=gain_config, max_steps=max_steps)
-    perturbations = sample_robustness_perturbations(scene=scene, difficulty=difficulty, episodes=episodes, seed=seed)
-    output_dir = output_root / (run_id or f"{scene}_{difficulty}_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    preset = robustness_preset or get_robustness_preset(scene)
+    perturbations = sample_robustness_perturbations(
+        scene=scene,
+        episodes=episodes,
+        seed=seed,
+        preset=preset,
+    )
+    output_dir = output_root / (
+        run_id or f"{preset.setting_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    )
     output_dir.mkdir(parents=True, exist_ok=False)
 
     xy = np.zeros(2, dtype=float)
@@ -158,7 +166,7 @@ def evaluate_augmented_residual_bc(
             for baseline in ("low", "high"):
                 rows.append(
                     run_fixed_stiffness_episode(
-                        baseline=baseline,  # type: ignore[arg-type]
+                        baseline=baseline,
                         seed=seed,
                         xy_offset=xy,
                         config=config,
@@ -168,7 +176,7 @@ def evaluate_augmented_residual_bc(
                 )
             rows.append(
                 run_fixed_stiffness_episode(
-                    baseline="mid_high_base",  # type: ignore[arg-type]
+                    baseline="mid_high_baseline",
                     seed=seed,
                     xy_offset=xy,
                     config=config,
@@ -222,8 +230,8 @@ def evaluate_augmented_residual_bc(
         json.dumps(
             {
                 "scene": scene,
-                "difficulty": difficulty,
-                "difficulty_preset": get_difficulty_preset(scene, difficulty).to_metadata(),
+                "setting_id": preset.setting_id,
+                "robustness_preset": preset.to_metadata(),
                 "episodes": episodes,
                 "seed": seed,
                 "bc_policy": str(bc_policy_path),

@@ -10,4 +10,5 @@ build/
 *.egg-info/
 artifacts/
 models/generated/
+models/scenes/runtime_*.xml
 third_party/mujoco_menagerie/
